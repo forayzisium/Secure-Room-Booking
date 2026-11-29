@@ -1,0 +1,81 @@
+import type { Request, Response, NextFunction } from "express";
+import jwt from "jsonwebtoken";
+import { prisma } from "../lib/prisma";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: string;
+  tokenVersion: number;
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      user?: AuthUser | undefined;
+    }
+  }
+}
+
+export function getJwtSecret(): string {
+  return process.env.JWT_SECRET || "boshen-dev-jwt-secret";
+}
+
+export async function verifyToken(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    res
+      .status(401)
+      .json({ message: "Missing or invalid authorization header" });
+    return;
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    res.status(401).json({ message: "Token not provided" });
+    return;
+  }
+
+  try {
+    const decoded = jwt.verify(token, getJwtSecret()) as AuthUser;
+
+    // Enforce server-side session revocation via tokenVersion
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.id },
+      select: { id: true, email: true, role: true, tokenVersion: true },
+    });
+
+    if (!user || user.tokenVersion !== decoded.tokenVersion) {
+      res
+        .status(401)
+        .json({ message: "Session has been revoked. Please sign in again." });
+      return;
+    }
+
+    req.user = {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      tokenVersion: user.tokenVersion,
+    };
+    next();
+  } catch {
+    res.status(401).json({ message: "Invalid or expired token" });
+  }
+}
+
+export function requireAdmin(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (!req.user || req.user.role !== "ADMIN") {
+    res.status(403).json({ message: "Forbidden: Admin access required" });
+    return;
+  }
+  next();
+}

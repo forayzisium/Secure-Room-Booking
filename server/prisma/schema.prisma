@@ -1,0 +1,188 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum AccountCategory {
+  STUDENT
+  FACULTY_STAFF
+  CLUB_ORG
+  OTHER_MEMBER
+}
+
+enum AccountStatus {
+  ACTIVE
+  PENDING_VERIFICATION
+  SUSPENDED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum RoomType {
+  CLASSROOM
+  LAB
+  SEMINAR
+}
+
+enum BookingStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model User {
+  id                     String                   @id @default(cuid())
+  name                   String
+  email                  String                   @unique
+  phone                  String?
+  password               String
+  role                   Role                     @default(STUDENT)
+  accountCategory        AccountCategory          @default(STUDENT)
+  accountStatus          AccountStatus            @default(PENDING_VERIFICATION)
+  emailVerified          Boolean                  @default(false)
+  emailVerifiedAt        DateTime?
+  tokenVersion           Int                      @default(0)
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+  passwordResetTokens    PasswordResetToken[]
+  studentProfile         StudentProfile?
+  facultyStaffProfile    FacultyStaffProfile?
+  organizationMembership OrganizationMembership[]
+  otherMemberProfile     OtherMemberProfile?
+  bookings               Booking[]
+}
+
+model StudentProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  studentId String   @unique
+  department String
+  program   String
+  batch     String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model FacultyStaffProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  employeeId  String?  @unique
+  department  String
+  designation String
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Organization {
+  id                 String                   @id @default(cuid())
+  organizationName   String                   @unique
+  organizationType   String                   @default("CLUB")
+  facultyAdvisor     String?
+  verificationStatus VerificationStatus       @default(PENDING)
+  createdAt          DateTime                 @default(now())
+  memberships        OrganizationMembership[]
+}
+
+model OrganizationMembership {
+  id               String             @id @default(cuid())
+  userId           String
+  organizationId   String
+  position         String
+  representativeId String?
+  membershipStatus VerificationStatus @default(PENDING)
+  createdAt        DateTime           @default(now())
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+model OtherMemberProfile {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  memberId           String?  @unique
+  departmentOrOffice String
+  memberCategory     String
+  createdAt          DateTime @default(now())
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model SecurityAuditLog {
+  id        String   @id @default(cuid())
+  action    String
+  userEmail String
+  details   String
+  createdAt DateTime @default(now())
+
+  @@index([userEmail])
+  @@index([createdAt])
+}
+
+model Room {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  type      RoomType
+  floor     String
+  capacity  Int
+  building  String
+  createdAt DateTime  @default(now())
+  bookings  Booking[]
+}
+
+model Booking {
+  id         String        @id @default(cuid())
+  roomId     String
+  userId     String
+  date       String
+  startTime  String
+  endTime    String
+  purpose    String
+  status     BookingStatus @default(PENDING)
+  checkInOtp String?
+  checkedIn  Boolean       @default(false)
+  createdAt  DateTime      @default(now())
+  room       Room          @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, date])
+  @@index([userId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  timestamp DateTime @default(now())
+  action    String
+  user      String
+  details   String
+  hash      String
+
+  @@index([timestamp])
+}
