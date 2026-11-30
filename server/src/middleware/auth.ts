@@ -46,13 +46,27 @@ export async function verifyToken(
     // Enforce server-side session revocation via tokenVersion
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
-      select: { id: true, email: true, role: true, tokenVersion: true },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        tokenVersion: true,
+        emailVerified: true,
+        accountStatus: true,
+      },
     });
 
     if (!user || user.tokenVersion !== decoded.tokenVersion) {
       res
         .status(401)
         .json({ message: "Session has been revoked. Please sign in again." });
+      return;
+    }
+
+    if (!user.emailVerified || user.accountStatus !== "ACTIVE") {
+      res.status(403).json({
+        message: "Account is not active or email is not verified.",
+      });
       return;
     }
 

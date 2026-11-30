@@ -244,7 +244,7 @@ export async function verifyEmailToken(token: string): Promise<string> {
   }
 
   const data = await parseApiResponse(res);
-  return data.message || "Your university email has been verified.";
+  return data.message || "Your email has been verified.";
 }
 
 export async function resetPasswordWithToken(

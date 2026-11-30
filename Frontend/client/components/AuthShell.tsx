@@ -35,7 +35,7 @@ export default function AuthShell({ children, wide = false }: AuthShellProps) {
       >
         <section className="lg:col-span-5 flex flex-col justify-center">
           <div className="w-full max-w-[460px] space-y-6 sm:space-y-7">
-            <div className="border-l-2 border-[#30251F] pl-4">
+            <div>
               <p className="text-2xl sm:text-[28px] font-bold tracking-tight text-[#30251F] leading-none">
                 {AUTH_CONFIG.brandName}
               </p>

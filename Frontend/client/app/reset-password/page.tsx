@@ -92,7 +92,7 @@ function ResetPasswordContent() {
           Reset Password
         </h2>
         <p className="text-sm text-[#74665C] mt-1">
-          Create a new password for your BoShen university account.
+          Create a new password for your Boshen account.
         </p>
       </div>
 

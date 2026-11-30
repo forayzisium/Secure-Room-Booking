@@ -140,34 +140,17 @@ function ProfileContent({ user }: { user: User }) {
         </div>
 
         <section className="rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] shadow-sm p-5 sm:p-8">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 mb-6 border-b border-[#E4DBD0]">
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-[#E9E2D8] border border-[#E4DBD0] flex items-center justify-center shrink-0">
-                <UserIcon className="w-5 h-5 text-[#30251F]" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-lg font-bold text-[#30251F] truncate">
-                  {profile.name}
-                </h2>
-                <p className="text-xs text-[#74665C] truncate">
-                  {profile.email}
-                </p>
-              </div>
+          <div className="flex items-center gap-3.5 pb-5 mb-6 border-b border-[#E4DBD0]">
+            <div className="w-11 h-11 rounded-xl bg-[#E9E2D8] border border-[#E4DBD0] flex items-center justify-center shrink-0">
+              <UserIcon className="w-5 h-5 text-[#30251F]" />
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-[#E9E2D8] text-[#30251F]">
-                {formatCategoryLabel(profile.accountCategory)}
-              </span>
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                  profile.emailVerified
-                    ? "bg-[#245B3C]/10 text-[#245B3C]"
-                    : "bg-[#A43D2D]/10 text-[#A43D2D]"
-                }`}
-              >
-                {profile.emailVerified ? "Verified" : "Unverified"}
-              </span>
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold text-[#30251F] truncate">
+                {profile.name}
+              </h2>
+              <p className="text-xs text-[#74665C] truncate">
+                {profile.email}
+              </p>
             </div>
           </div>
 
@@ -307,7 +290,7 @@ function ProfileContent({ user }: { user: User }) {
               >
                 Current Password <span className="text-[#A43D2D]">*</span>
               </label>
-              <div className="relative max-w-md">
+              <div className="relative">
                 <input
                   id="current-password"
                   type={showCurrent ? "text" : "password"}

@@ -4,7 +4,7 @@ export interface DepartmentOption {
 }
 
 export const AUTH_CONFIG = {
-  brandName: "Boshen",
+  brandName: "BoShen",
   platformSubtitle: "Smart Scheduling & Access Platform",
   studentIdPattern: /^[A-Za-z0-9-]{4,20}$/,
   studentIdHint: "4–20 alphanumeric characters or hyphens",

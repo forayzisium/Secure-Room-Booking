@@ -1,69 +1,169 @@
-import nodemailer from "nodemailer";
+import { Resend } from "resend";
 
-function getMailerConfig() {
-  const host = process.env.SMTP_HOST;
-  const port = Number(process.env.SMTP_PORT || 587);
-  const user = process.env.SMTP_USER;
-  const pass = process.env.SMTP_PASS;
-  const from = process.env.SMTP_FROM || user;
-  const frontendUrl = process.env.FRONTEND_URL;
+const DEFAULT_TEST_SENDER = "Boshen <onboarding@resend.dev>";
 
-  if (!host || !user || !pass || !from || !frontendUrl) {
+function getResendConfig() {
+  const apiKey = process.env.RESEND_API_KEY?.trim() || "";
+  const fromEmail = process.env.RESEND_FROM_EMAIL?.trim() || DEFAULT_TEST_SENDER;
+  const frontendUrl = process.env.FRONTEND_URL?.trim() || "";
+  const testMode = process.env.RESEND_TEST_MODE?.trim().toLowerCase() === "true";
+  const testRecipient = process.env.RESEND_TEST_RECIPIENT_EMAIL?.trim().toLowerCase() || "";
+  const isProd = process.env.NODE_ENV === "production";
+  const usesSandboxSender = fromEmail.toLowerCase().includes("onboarding@resend.dev");
+
+  if (!apiKey || !frontendUrl) {
     throw new Error(
-      "Email delivery is not configured (missing SMTP_HOST, SMTP_USER, SMTP_PASS, or FRONTEND_URL)."
+      "Email delivery is not configured (missing RESEND_API_KEY or FRONTEND_URL)."
+    );
+  }
+
+  // Development-only guard: prevent sandbox sender or test mode in production
+  if (isProd && (testMode || usesSandboxSender)) {
+    throw new Error(
+      "Resend temporary testing mode (onboarding@resend.dev / RESEND_TEST_MODE) is restricted to development only."
+    );
+  }
+
+  if ((testMode || usesSandboxSender) && !testRecipient) {
+    throw new Error(
+      "RESEND_TEST_RECIPIENT_EMAIL is required when using Resend temporary testing mode."
     );
   }
 
   return {
-    host,
-    port,
-    secure: port === 465,
-    auth: { user, pass },
-    from,
+    apiKey,
+    from: fromEmail,
     frontendUrl: frontendUrl.replace(/\/+$/, ""),
+    restrictToTestRecipient: testMode || usesSandboxSender,
+    testRecipient,
   };
+}
+
+export function isMailerConfigured(): boolean {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const frontendUrl = process.env.FRONTEND_URL?.trim();
+  if (!apiKey || !frontendUrl) return false;
+
+  const fromEmail = (process.env.RESEND_FROM_EMAIL?.trim() || DEFAULT_TEST_SENDER).toLowerCase();
+  const testMode = process.env.RESEND_TEST_MODE?.trim().toLowerCase() === "true";
+  const usesSandboxSender = fromEmail.includes("onboarding@resend.dev");
+
+  if (process.env.NODE_ENV === "production" && (testMode || usesSandboxSender)) {
+    return false;
+  }
+  if ((testMode || usesSandboxSender) && !process.env.RESEND_TEST_RECIPIENT_EMAIL?.trim()) {
+    return false;
+  }
+
+  return true;
+}
+
+export async function verifySmtpConnection(): Promise<{
+  configured: boolean;
+  connected: boolean;
+  message: string;
+}> {
+  if (!isMailerConfigured()) {
+    return {
+      configured: false,
+      connected: false,
+      message:
+        "Resend email delivery is not configured (requires RESEND_API_KEY, FRONTEND_URL, and RESEND_TEST_RECIPIENT_EMAIL in testing mode).",
+    };
+  }
+
+  try {
+    const cfg = getResendConfig();
+    const resend = new Resend(cfg.apiKey);
+    const { error } = await resend.domains.list();
+
+    // Restricted send-only API keys may return 401/403 on domains.list();
+    // treat non-auth-format errors carefully without exposing the key.
+    if (error && error.message?.toLowerCase().includes("api key is invalid")) {
+      return {
+        configured: true,
+        connected: false,
+        message: "Resend API key was rejected.",
+      };
+    }
+
+    return {
+      configured: true,
+      connected: true,
+      message: cfg.restrictToTestRecipient
+        ? "Resend configured (development testing mode: restricted to authorized test recipient)"
+        : "Resend configured and ready",
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      connected: false,
+      message: err instanceof Error ? err.message : "Resend verification failed",
+    };
+  }
+}
+
+async function sendEmailViaResend(params: {
+  toEmail: string;
+  subject: string;
+  text: string;
+  html?: string;
+}): Promise<void> {
+  const cfg = getResendConfig();
+  const normalizedTarget = params.toEmail.trim().toLowerCase();
+
+  if (cfg.restrictToTestRecipient && normalizedTarget !== cfg.testRecipient) {
+    throw new Error(
+      "Resend temporary testing mode only allows sending to the configured RESEND_TEST_RECIPIENT_EMAIL."
+    );
+  }
+
+  const resend = new Resend(cfg.apiKey);
+  const { data, error } = await resend.emails.send({
+    from: cfg.from,
+    to: [params.toEmail.trim()],
+    subject: params.subject,
+    text: params.text,
+    ...(params.html ? { html: params.html } : {}),
+  });
+
+  if (error || !data?.id) {
+    throw new Error(error?.message || "Resend API failed to send email.");
+  }
 }
 
 export async function sendPasswordResetEmail(
   toEmail: string,
   rawToken: string
 ): Promise<void> {
-  const cfg = getMailerConfig();
+  const cfg = getResendConfig();
   const resetUrl = `${cfg.frontendUrl}/reset-password?token=${encodeURIComponent(
     rawToken
   )}`;
 
-  const transporter = nodemailer.createTransport({
-    host: cfg.host,
-    port: cfg.port,
-    secure: cfg.secure,
-    auth: cfg.auth,
-  });
-
-  await transporter.sendMail({
-    from: cfg.from,
-    to: toEmail,
-    subject: "Reset Your PU RoomVault Password",
+  await sendEmailViaResend({
+    toEmail,
+    subject: "Reset Your Boshen Password",
     text: [
       "Hello,",
       "",
-      "We received a request to reset your PU RoomVault account password.",
-      `Open the secure link below to create a new password:`,
+      "We received a request to reset your Boshen account password.",
+      "Open the secure link below to create a new password:",
       resetUrl,
       "",
       "This link expires in 15 minutes and can only be used once.",
       "If you did not request this change, you can safely ignore this email.",
       "",
       "Regards,",
-      "PU RoomVault Security Team",
+      "Boshen Security Team",
     ].join("\n"),
     html: `
       <div style="font-family: Inter, Arial, sans-serif; color: #30251F; background-color: #F5F2EC; padding: 32px 16px;">
         <div style="max-width: 520px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E4DBD0; border-radius: 16px; padding: 32px;">
-          <h2 style="margin: 0 0 12px; font-size: 20px; color: #30251F;">Reset Your PU RoomVault Password</h2>
+          <h2 style="margin: 0 0 12px; font-size: 20px; color: #30251F;">Reset Your Boshen Password</h2>
           <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #74665C;">
             Hello,<br/><br/>
-            We received a request to reset your PU RoomVault account password.
+            We received a request to reset your Boshen account password.
             Click the secure button below to create a new password.
           </p>
           <p style="margin: 24px 0;">
@@ -78,7 +178,7 @@ export async function sendPasswordResetEmail(
             If you did not request this change, you can safely ignore this email.
           </p>
           <p style="margin: 0; font-size: 13px; color: #30251F; font-weight: 600;">
-            Regards,<br/>PU RoomVault Security Team
+            Regards,<br/>Boshen Security Team
           </p>
         </div>
       </div>
@@ -89,27 +189,62 @@ export async function sendPasswordResetEmail(
 export async function sendPasswordChangedNotification(
   toEmail: string
 ): Promise<void> {
-  const cfg = getMailerConfig();
-  const transporter = nodemailer.createTransport({
-    host: cfg.host,
-    port: cfg.port,
-    secure: cfg.secure,
-    auth: cfg.auth,
-  });
-
-  await transporter.sendMail({
-    from: cfg.from,
-    to: toEmail,
-    subject: "PU RoomVault Password Changed",
+  await sendEmailViaResend({
+    toEmail,
+    subject: "Boshen Password Changed",
     text: [
       "Hello,",
       "",
-      "Your PU RoomVault account password was recently changed.",
+      "Your Boshen account password was recently changed.",
       "All previous active sessions have been signed out for your security.",
-      "If you did not perform this change, please contact University IT Security immediately.",
+      "If you did not perform this change, please contact IT Security immediately.",
       "",
       "Regards,",
-      "PU RoomVault Security Team",
+      "Boshen Security Team",
     ].join("\n"),
+  });
+}
+
+export async function sendVerificationEmail(
+  toEmail: string,
+  rawToken: string
+): Promise<void> {
+  const cfg = getResendConfig();
+  const verifyUrl = `${cfg.frontendUrl}/verify-email?token=${encodeURIComponent(
+    rawToken
+  )}&email=${encodeURIComponent(toEmail)}`;
+
+  await sendEmailViaResend({
+    toEmail,
+    subject: "Verify Your Boshen Email",
+    text: [
+      "Hello,",
+      "",
+      "Please verify your email address to activate your Boshen account:",
+      verifyUrl,
+      "",
+      "This link expires in 24 hours and can only be used once.",
+      "",
+      "Regards,",
+      "Boshen Security Team",
+    ].join("\n"),
+    html: `
+      <div style="font-family: Inter, Arial, sans-serif; color: #30251F; background-color: #F5F2EC; padding: 32px 16px;">
+        <div style="max-width: 520px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E4DBD0; border-radius: 16px; padding: 32px;">
+          <h2 style="margin: 0 0 12px; font-size: 20px; color: #30251F;">Verify Your Email</h2>
+          <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #74665C;">
+            Click the button below to verify your email address and activate your Boshen account.
+          </p>
+          <p style="margin: 24px 0;">
+            <a href="${verifyUrl}" style="display: inline-block; background-color: #30251F; color: #FFFFFF; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 24px; border-radius: 10px;">
+              Verify Email
+            </a>
+          </p>
+          <p style="margin: 0; font-size: 13px; line-height: 1.6; color: #74665C;">
+            This link expires in 24 hours and can only be used once.
+          </p>
+        </div>
+      </div>
+    `,
   });
 }

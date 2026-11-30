@@ -5,8 +5,10 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma";
 import {
+  isMailerConfigured,
   sendPasswordChangedNotification,
   sendPasswordResetEmail,
+  sendVerificationEmail,
 } from "../lib/mailer";
 import { validatePasswordPolicy } from "../lib/passwordPolicy";
 import { validateRegistrationPayload } from "../lib/registrationValidation";
@@ -208,10 +210,27 @@ router.post(
         return createdUser;
       });
 
+      const rawVerifyToken = crypto.randomBytes(32).toString("hex");
+      await prisma.emailVerificationToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashToken(rawVerifyToken),
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        },
+      });
+
+      if (isMailerConfigured()) {
+        try {
+          await sendVerificationEmail(user.email, rawVerifyToken);
+        } catch (mailErr) {
+          console.error("Verification email send failed:", mailErr);
+        }
+      }
+
       res.status(201).json({
         user,
         message:
-          "Account registered and pending university email & identity verification.",
+          "Account registered and pending email & identity verification.",
       });
     } catch (err) {
       console.error("Register error:", err);
@@ -250,6 +269,30 @@ router.post(
         return;
       }
 
+      if (!user.emailVerified) {
+        res.status(403).json({
+          message: "Please verify your email before signing in.",
+          code: "EMAIL_NOT_VERIFIED",
+        });
+        return;
+      }
+
+      if (user.accountStatus === "SUSPENDED") {
+        res.status(403).json({
+          message: "Your account has been suspended. Please contact an administrator.",
+          code: "ACCOUNT_SUSPENDED",
+        });
+        return;
+      }
+
+      if (user.accountStatus !== "ACTIVE") {
+        res.status(403).json({
+          message: "Your account is pending verification and approval.",
+          code: "ACCOUNT_PENDING",
+        });
+        return;
+      }
+
       const token = signToken({
         id: user.id,
         email: user.email,
@@ -272,6 +315,171 @@ router.post(
     } catch (err) {
       console.error("Login error:", err);
       res.status(500).json({ message: "Failed to sign in" });
+    }
+  }
+);
+
+router.post(
+  "/resend-verification",
+  resetIpLimiter,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { email } = req.body as { email?: string };
+      const normalizedEmail = email?.trim().toLowerCase() || "";
+
+      if (
+        !normalizedEmail ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+      ) {
+        res.status(400).json({ message: "Please provide a valid email address." });
+        return;
+      }
+
+      if (!resetAccountLimiter.consume(`verify:${normalizedEmail}`)) {
+        await prisma.securityAuditLog.create({
+          data: {
+            action: "VERIFICATION_RESEND_RATE_LIMITED",
+            userEmail: normalizedEmail,
+            details: "Exceeded per-account verification email resend limit",
+          },
+        });
+        res.status(429).json({
+          message:
+            "Too many verification requests. Please wait 15 minutes before trying again.",
+        });
+        return;
+      }
+
+      if (!isMailerConfigured()) {
+        res.status(503).json({
+          message:
+            "Email delivery is not configured on the server (missing SMTP settings).",
+        });
+        return;
+      }
+
+      const user = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        select: {
+          id: true,
+          email: true,
+          emailVerified: true,
+          accountStatus: true,
+        },
+      });
+
+      if (user && !user.emailVerified && user.accountStatus !== "SUSPENDED") {
+        const rawToken = crypto.randomBytes(32).toString("hex");
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+        await prisma.$transaction(async (tx) => {
+          await tx.emailVerificationToken.updateMany({
+            where: { userId: user.id, usedAt: null },
+            data: { usedAt: new Date() },
+          });
+
+          await tx.emailVerificationToken.create({
+            data: {
+              userId: user.id,
+              tokenHash: hashToken(rawToken),
+              expiresAt,
+            },
+          });
+
+          await tx.securityAuditLog.create({
+            data: {
+              action: "VERIFICATION_EMAIL_RESENT",
+              userEmail: user.email,
+              details: "Issued new single-use email verification token",
+            },
+          });
+        });
+
+        await sendVerificationEmail(user.email, rawToken);
+      }
+
+      res.json({
+        message:
+          "If an eligible unverified account exists for this email, a verification link has been sent.",
+      });
+    } catch (err) {
+      console.error("Resend verification error:", err);
+      res.status(500).json({ message: "Failed to resend verification email" });
+    }
+  }
+);
+
+router.post(
+  "/verify-email",
+  authIpLimiter,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      const { token } = req.body as { token?: string };
+      if (!token || !token.trim()) {
+        res.status(400).json({ message: "Verification token is required." });
+        return;
+      }
+
+      const tokenHash = hashToken(token.trim());
+      const record = await prisma.emailVerificationToken.findUnique({
+        where: { tokenHash },
+        include: {
+          user: {
+            select: { id: true, email: true, emailVerified: true, accountStatus: true },
+          },
+        },
+      });
+
+      if (!record || record.usedAt !== null || record.expiresAt <= new Date()) {
+        res.status(400).json({
+          message: "Verification link is invalid or has expired.",
+        });
+        return;
+      }
+
+      await prisma.$transaction(async (tx) => {
+        const consumed = await tx.emailVerificationToken.updateMany({
+          where: { id: record.id, usedAt: null },
+          data: { usedAt: new Date() },
+        });
+
+        if (consumed.count === 0) {
+          throw new ResetTokenError(
+            400,
+            "Verification link has already been used."
+          );
+        }
+
+        await tx.user.update({
+          where: { id: record.userId },
+          data: {
+            emailVerified: true,
+            emailVerifiedAt: new Date(),
+            ...(record.user.accountStatus === "PENDING_VERIFICATION"
+              ? { accountStatus: "ACTIVE" }
+              : {}),
+          },
+        });
+
+        await tx.securityAuditLog.create({
+          data: {
+            action: "EMAIL_VERIFIED",
+            userEmail: record.user.email,
+            details: "Email verified via single-use token",
+          },
+        });
+      });
+
+      res.json({
+        message: "Your email has been verified. You can now sign in.",
+      });
+    } catch (err) {
+      if (err instanceof ResetTokenError) {
+        res.status(err.status).json({ message: err.message });
+        return;
+      }
+      console.error("Verify email error:", err);
+      res.status(500).json({ message: "Failed to verify email" });
     }
   }
 );

@@ -67,7 +67,7 @@ export function validateRegistrationPayload(
     return { valid: false, message: "Full name is required." };
   }
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return { valid: false, message: "A valid university email is required." };
+    return { valid: false, message: "A valid email address is required." };
   }
 
   const passwordCheck = validatePasswordPolicy(password);

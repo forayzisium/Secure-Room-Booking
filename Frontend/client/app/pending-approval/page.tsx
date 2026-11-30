@@ -28,9 +28,9 @@ export default function PendingApprovalPage() {
             Account Awaiting Approval
           </h2>
           <p className="text-sm text-[#74665C] mt-1.5 leading-relaxed">
-            Your student registration has been received. An authorized
-            university administrator must approve your account before you can
-            reserve rooms or generate check-in OTPs.
+            Your registration has been received. An authorized administrator
+            must approve your account before you can reserve rooms or generate
+            check-in OTPs.
           </p>
         </div>
 

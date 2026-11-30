@@ -23,7 +23,7 @@ export default function LoginPage() {
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setError("Please enter a valid university email address.");
+      setError("Please enter a valid email address.");
       return;
     }
     if (!password) {
@@ -71,7 +71,7 @@ export default function LoginPage() {
             htmlFor="login-email"
             className="block text-xs font-semibold text-[#30251F] mb-1.5"
           >
-            University Email Address
+            Email Address
           </label>
           <div className="relative">
             <Mail className="w-4 h-4 text-[#74665C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -82,7 +82,7 @@ export default function LoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@university.edu"
+              placeholder="name@example.com"
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#FFFFFF] border border-[#E4DBD0] text-sm text-[#30251F] placeholder:text-[#74665C]/60 focus:outline-none focus:ring-2 focus:ring-[#30251F]/20 focus:border-[#30251F] transition"
             />
           </div>

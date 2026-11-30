@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -24,26 +24,26 @@ function VerifyEmailContent() {
   const [feedback, setFeedback] = useState("");
   const [resendLoading, setResendLoading] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const attemptedTokenRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!token) return;
-    let cancelled = false;
+    if (attemptedTokenRef.current === token) return;
+    attemptedTokenRef.current = token;
+
     verifyEmailToken(token)
       .then((msg) => {
-        if (cancelled) return;
         setStatus("verified");
         setFeedback(msg);
       })
       .catch((err) => {
-        if (cancelled) return;
         setStatus("error");
         setFeedback(
-          err instanceof Error ? err.message : "Verification link is invalid or expired."
+          err instanceof Error
+            ? err.message
+            : "Verification link is invalid or expired."
         );
       });
-    return () => {
-      cancelled = true;
-    };
   }, [token]);
 
   useEffect(() => {
@@ -58,7 +58,7 @@ function VerifyEmailContent() {
     const trimmed = email.trim();
     if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
       setStatus("error");
-      setFeedback("Enter a valid university email address to resend verification.");
+      setFeedback("Enter a valid email address to resend verification.");
       return;
     }
 
@@ -86,11 +86,10 @@ function VerifyEmailContent() {
           <MailCheck className="w-5 h-5 text-[#30251F]" />
         </div>
         <h2 className="text-2xl font-bold tracking-tight text-[#30251F]">
-          Verify University Email
+          Verify Email
         </h2>
         <p className="text-sm text-[#74665C] mt-1">
-          Check your university inbox for a verification link to activate your
-          student account.
+          Check your inbox for a verification link to activate your account.
         </p>
       </div>
 
@@ -140,7 +139,7 @@ function VerifyEmailContent() {
               htmlFor="verify-email"
               className="block text-xs font-semibold text-[#30251F] mb-1.5"
             >
-              University Email Address
+              Email Address
             </label>
             <input
               id="verify-email"
@@ -148,7 +147,7 @@ function VerifyEmailContent() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@university.edu"
+              placeholder="name@example.com"
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFFFF] border border-[#E4DBD0] text-sm text-[#30251F] placeholder:text-[#74665C]/60 focus:outline-none focus:ring-2 focus:ring-[#30251F]/20 focus:border-[#30251F]"
             />
           </div>
