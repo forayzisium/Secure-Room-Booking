@@ -42,6 +42,7 @@ enum BookingStatus {
   APPROVED
   REJECTED
   CANCELLED
+  EXPIRED
 }
 
 model User {
@@ -63,7 +64,9 @@ model User {
   facultyStaffProfile    FacultyStaffProfile?
   organizationMembership OrganizationMembership[]
   otherMemberProfile     OtherMemberProfile?
-  bookings               Booking[]
+  bookings               Booking[]                @relation("BookingRequester")
+  reviewedBookings       Booking[]                @relation("BookingReviewer")
+  bookingAuditLogs       BookingAuditLog[]
 }
 
 model StudentProfile {
@@ -153,27 +156,60 @@ model Room {
   floor     String
   capacity  Int
   building  String
+  isActive  Boolean   @default(true)
   createdAt DateTime  @default(now())
   bookings  Booking[]
+
+  @@index([type, isActive])
 }
 
 model Booking {
-  id         String        @id @default(cuid())
-  roomId     String
-  userId     String
-  date       String
-  startTime  String
-  endTime    String
-  purpose    String
-  status     BookingStatus @default(PENDING)
-  checkInOtp String?
-  checkedIn  Boolean       @default(false)
-  createdAt  DateTime      @default(now())
-  room       Room          @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id               String            @id @default(cuid())
+  roomId           String
+  userId           String
+  date             String
+  startTime        String
+  endTime          String
+  startAt          DateTime          @default(now())
+  endAt            DateTime          @default(now())
+  purpose          String
+  participantCount Int               @default(1)
+  status           BookingStatus     @default(PENDING)
+  checkInOtp       String?
+  checkedIn        Boolean           @default(false)
+  reviewedById     String?
+  reviewedAt       DateTime?
+  rejectionReason  String?
+  cancelledAt      DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @default(now()) @updatedAt
+  room             Room              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user             User              @relation("BookingRequester", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer         User?             @relation("BookingReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  auditLogs        BookingAuditLog[]
 
-  @@index([roomId, date])
-  @@index([userId])
+  @@index([roomId, status, startAt, endAt])
+  @@index([roomId, date, status])
+  @@index([userId, date, status])
+  @@index([status, endAt])
+  @@index([reviewedById])
+}
+
+model BookingAuditLog {
+  id         String         @id @default(cuid())
+  bookingId  String
+  actorId    String?
+  actorEmail String
+  action     String
+  fromStatus BookingStatus?
+  toStatus   BookingStatus
+  reason     String?
+  createdAt  DateTime       @default(now())
+  booking    Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  actor      User?          @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId, createdAt])
+  @@index([actorId])
 }
 
 model AuditLog {
@@ -184,5 +220,5 @@ model AuditLog {
   details   String
   hash      String
 
-  @@index([timestamp])
+  @@index([timestamp, id])
 }

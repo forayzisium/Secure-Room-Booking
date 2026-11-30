@@ -22,6 +22,33 @@ export interface User {
   phone?: string;
   emailVerified?: boolean;
   status?: AccountStatus;
+  createdAt?: string;
+  studentProfile?: {
+    studentId: string;
+    department: string;
+    program: string;
+    batch: string;
+  } | null;
+  facultyStaffProfile?: {
+    employeeId?: string | null;
+    department: string;
+    designation: string;
+  } | null;
+  organizationMembership?: Array<{
+    position: string;
+    representativeId?: string | null;
+    membershipStatus: string;
+    organization: {
+      organizationName: string;
+      facultyAdvisor?: string | null;
+      verificationStatus: string;
+    };
+  }>;
+  otherMemberProfile?: {
+    memberId?: string | null;
+    departmentOrOffice: string;
+    memberCategory: string;
+  } | null;
 }
 
 export type RoomType = "CLASSROOM" | "LAB" | "SEMINAR";
@@ -33,9 +60,15 @@ export interface Room {
   floor: string;
   capacity: number;
   building: string;
+  isActive?: boolean;
 }
 
-export type BookingStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+export type BookingStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "CANCELLED"
+  | "EXPIRED";
 
 export interface Booking {
   id: string;

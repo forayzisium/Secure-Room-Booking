@@ -271,3 +271,59 @@ export async function resetPasswordWithToken(
   const data = await parseApiResponse(res);
   return data.message || "Your password has been successfully updated.";
 }
+
+export async function fetchProfile(): Promise<User> {
+  const token = getStoredToken();
+  if (!token) {
+    throw new Error("Not authenticated");
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/auth/me`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  } catch {
+    throw new Error(`Unable to reach authentication server at ${API_BASE}`);
+  }
+
+  const data = await parseApiResponse(res);
+  return data.user as User;
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<string> {
+  const token = getStoredToken();
+  if (!token) {
+    throw new Error("Not authenticated");
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/auth/change-password`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  } catch {
+    throw new Error(`Unable to reach authentication server at ${API_BASE}`);
+  }
+
+  const data = await parseApiResponse(res);
+  if (data.token && typeof window !== "undefined") {
+    const rememberMe = Boolean(localStorage.getItem(TOKEN_KEY));
+    const currentUser = getStoredUser();
+    if (currentUser) {
+      saveAuthSession(data.token, currentUser, rememberMe);
+    }
+  }
+  return data.message || "Your password has been updated successfully.";
+}
