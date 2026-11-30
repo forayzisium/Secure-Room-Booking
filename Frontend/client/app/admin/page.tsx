@@ -1154,7 +1154,7 @@ function AdminContent({ user }: { user: User }) {
                       <option value="LAB">LAB</option>
                       <option value="SEMINAR">SEMINAR</option>
                     </select>
-                    <ChevronDown className="w-4 h-4 text-[#74665C] pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    <ChevronDown size={16} className="text-[#5C6460] pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                   </div>
                 </div>
                 <div>
@@ -1171,7 +1171,7 @@ function AdminContent({ user }: { user: User }) {
                       <option value="UNAVAILABLE">UNAVAILABLE</option>
                       <option value="MAINTENANCE">MAINTENANCE</option>
                     </select>
-                    <ChevronDown className="w-4 h-4 text-[#74665C] pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
+                    <ChevronDown size={16} className="text-[#5C6460] pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2" />
                   </div>
                 </div>
               </div>

@@ -14,6 +14,7 @@ import {
   Loader2,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   LayoutGrid,
 } from "lucide-react";
 import AuthGuard from "@/components/AuthGuard";
@@ -484,18 +485,24 @@ function DashboardContent({ user }: { user: User }) {
                       </button>
                     </div>
 
-                    <select
-                      value={calendarRoomId}
-                      onChange={(e) => setCalendarRoomId(e.target.value)}
-                      className="h-10 px-3 rounded-xl border border-[#E4DBD0] bg-[#FFFFFF] text-xs font-semibold text-[#30251F]"
-                    >
-                      <option value="">All Rooms</option>
-                      {rooms.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="relative">
+                      <select
+                        value={calendarRoomId}
+                        onChange={(e) => setCalendarRoomId(e.target.value)}
+                        aria-label="Filter calendar by room"
+                        className="h-10 pl-3 pr-10 rounded-xl border border-[#E4DBD0] bg-[#FFFFFF] text-xs font-semibold text-[#30251F] appearance-none cursor-pointer"
+                      >
+                        <option value="">All Rooms</option>
+                        {rooms.map((r) => (
+                          <option key={r.id} value={r.id}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#5C6460]">
+                        <ChevronDown size={16} />
+                      </span>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold uppercase tracking-wider text-[#74665C] mb-2">

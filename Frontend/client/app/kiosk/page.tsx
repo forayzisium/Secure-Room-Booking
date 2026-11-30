@@ -189,17 +189,28 @@ export default function KioskPage() {
                 <div
                   className={`rounded-xl p-3.5 text-xs ${
                     isOccupied
-                      ? "bg-[#FFFFFF]/10 border border-[#FFFFFF]/15"
-                      : "bg-[#F5F2EC] border border-[#E4DBD0]"
+                      ? "bg-[#FDECE8] border border-[#F3B8AD]"
+                      : isCheckinPending
+                        ? "bg-[#FDF6E7] border border-[#E8C988]"
+                        : "bg-[#F5F2EC] border border-[#E4DBD0]"
                   }`}
                 >
                   {activeBooking ? (
-                    <div className="space-y-1">
-                      <p className="text-[#F5F2EC] font-semibold flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5" />
-                        In Session: {activeBooking.startTime} – {activeBooking.endTime}
-                      </p>
-                      <p className="text-[#E9E2D8] truncate">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={`font-bold ${
+                            isOccupied ? "text-[#B83A2D]" : "text-[#9A6700]"
+                          }`}
+                        >
+                          {isOccupied ? "Occupied" : "Check-in Pending"}
+                        </span>
+                        <span className="text-[#1A211E] font-medium flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          {activeBooking.startTime} – {activeBooking.endTime}
+                        </span>
+                      </div>
+                      <p className="text-[#1A211E] break-words">
                         {activeBooking.purpose}
                       </p>
                     </div>
