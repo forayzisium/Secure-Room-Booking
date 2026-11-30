@@ -53,7 +53,6 @@ async function expireSingleBookingInTx(
   const row = locked[0];
   if (!row) return false;
   if (!BLOCKING_STATUSES.includes(row.status)) return false;
-  if (Boolean(row.checkedIn)) return false;
   if (new Date(row.endAt).getTime() > nowUtc.getTime()) return false;
   if (!canTransitionBookingStatus(row.status, "EXPIRED")) return false;
 
@@ -69,7 +68,7 @@ async function expireSingleBookingInTx(
     action: "BOOKING_EXPIRED",
     fromStatus: row.status,
     toStatus: "EXPIRED",
-    reason: "Booking window elapsed without check-in/approval",
+    reason: "Reservation end time reached",
   });
 
   await appendAuditLog(
@@ -89,7 +88,6 @@ export async function expireStaleBookings(
   const candidates = await db.booking.findMany({
     where: {
       status: { in: BLOCKING_STATUSES },
-      checkedIn: false,
       endAt: { lte: nowUtc },
     },
     select: { id: true },
@@ -122,7 +120,7 @@ export async function expireStaleBookings(
 
 let schedulerRunning = false;
 
-export function startExpirationScheduler(intervalMs = 60_000): () => void {
+export function startExpirationScheduler(intervalMs = 15_000): () => void {
   const runSweep = async () => {
     if (schedulerRunning) return;
     schedulerRunning = true;
@@ -135,6 +133,7 @@ export function startExpirationScheduler(intervalMs = 60_000): () => void {
     }
   };
 
+  void runSweep();
   const timer = setInterval(() => {
     void runSweep();
   }, intervalMs);

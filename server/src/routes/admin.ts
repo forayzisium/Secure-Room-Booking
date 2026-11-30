@@ -11,6 +11,7 @@ import {
   canTransitionBookingStatus,
   expireStaleBookings,
 } from "../lib/bookingState";
+import { isMailerConfigured, sendBookingStatusNotification } from "../lib/mailer";
 import { prisma } from "../lib/prisma";
 import { TransactionRetryExhaustedError, withBookingTx } from "../lib/tx";
 import { requireAdmin, verifyToken } from "../middleware/auth";
@@ -287,6 +288,22 @@ router.patch(
         return saved;
       });
 
+      if (isMailerConfigured()) {
+        try {
+          await sendBookingStatusNotification({
+            toEmail: updated.user.email,
+            roomName: updated.room.name,
+            date: updated.date,
+            startTime: updated.startTime,
+            endTime: updated.endTime,
+            status: "APPROVED",
+            checkInCode: updated.checkInOtp,
+          });
+        } catch (mailErr) {
+          console.error("Approval notification email failed:", mailErr);
+        }
+      }
+
       res.json({
         booking: {
           ...updated,
@@ -399,6 +416,22 @@ router.patch(
 
         return saved;
       });
+
+      if (isMailerConfigured()) {
+        try {
+          await sendBookingStatusNotification({
+            toEmail: updated.user.email,
+            roomName: updated.room.name,
+            date: updated.date,
+            startTime: updated.startTime,
+            endTime: updated.endTime,
+            status: "REJECTED",
+            rejectionReason: updated.rejectionReason,
+          });
+        } catch (mailErr) {
+          console.error("Rejection notification email failed:", mailErr);
+        }
+      }
 
       res.json({
         booking: {

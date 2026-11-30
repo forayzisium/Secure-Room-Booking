@@ -29,6 +29,7 @@ interface ApiBooking {
   purpose: string;
   participantCount?: number;
   rejectionReason?: string | null;
+  cancelledAt?: string | null;
   status: BookingStatus;
   checkInCode?: string | null;
   checkInOtp?: string | null;
@@ -68,13 +69,27 @@ function MyBookingsContent({ user }: { user: User }) {
   const [otpError, setOtpError] = useState("");
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [toast, setToast] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | BookingStatus>("ALL");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
 
   const loadBookings = useCallback(async (signal?: AbortSignal) => {
     const token = getStoredToken();
     if (!token) return;
 
     try {
-      const res = await fetch(`${API_BASE}/bookings/my`, {
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: "8",
+      });
+      if (focusCheckin) {
+        params.set("status", "APPROVED");
+      } else if (statusFilter !== "ALL") {
+        params.set("status", statusFilter);
+      }
+
+      const res = await fetch(`${API_BASE}/bookings/my?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
         signal,
       });
@@ -84,13 +99,15 @@ function MyBookingsContent({ user }: { user: User }) {
       }
       setError("");
       setBookings(data.bookings || []);
+      setTotalPages(data.pagination?.totalPages || 1);
+      setTotalCount(data.pagination?.total ?? (data.bookings || []).length);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       setError(err instanceof Error ? err.message : "Unable to load bookings");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, statusFilter, focusCheckin]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -195,6 +212,35 @@ function MyBookingsContent({ user }: { user: User }) {
           )}
         </div>
 
+        {!focusCheckin && (
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <div className="flex flex-wrap gap-1.5">
+              {(["ALL", "PENDING", "APPROVED", "REJECTED", "CANCELLED", "EXPIRED"] as const).map(
+                (st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(st);
+                      setPage(1);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                      statusFilter === st
+                        ? "bg-[#A94E2B] text-[#FFFFFF] shadow-sm"
+                        : "bg-[#FFFFFF] text-[#74665C] border border-[#E4DBD0] hover:text-[#30251F]"
+                    }`}
+                  >
+                    {st}
+                  </button>
+                )
+              )}
+            </div>
+            <span className="text-xs text-[#74665C]">
+              Total: <strong className="text-[#30251F]">{totalCount}</strong>
+            </span>
+          </div>
+        )}
+
         {error && (
           <div className="mb-6 flex items-center gap-2.5 rounded-xl bg-[#A43D2D]/10 border border-[#A43D2D]/30 px-4 py-3 text-sm text-[#A43D2D]">
             <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -262,6 +308,11 @@ function MyBookingsContent({ user }: { user: User }) {
                       {booking.status === "REJECTED" && booking.rejectionReason && (
                         <p className="text-xs text-[#A43D2D]">
                           Rejection reason: {booking.rejectionReason}
+                        </p>
+                      )}
+                      {booking.status === "CANCELLED" && booking.cancelledAt && (
+                        <p className="text-xs text-[#74665C]">
+                          Cancelled on {new Date(booking.cancelledAt).toLocaleString()}
                         </p>
                       )}
 
@@ -368,6 +419,30 @@ function MyBookingsContent({ user }: { user: User }) {
                 </div>
               );
             })}
+
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="px-4 py-2 rounded-xl bg-[#FFFFFF] border border-[#E4DBD0] text-xs font-semibold text-[#30251F] disabled:opacity-50 cursor-pointer"
+                >
+                  Previous
+                </button>
+                <span className="text-xs text-[#74665C]">
+                  Page <strong className="text-[#30251F]">{page}</strong> of {totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-4 py-2 rounded-xl bg-[#FFFFFF] border border-[#E4DBD0] text-xs font-semibold text-[#30251F] disabled:opacity-50 cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+            )}
           </div>
         )}
       </main>

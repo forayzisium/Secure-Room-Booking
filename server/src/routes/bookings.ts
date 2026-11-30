@@ -8,7 +8,11 @@ import {
   expireStaleBookings,
 } from "../lib/bookingState";
 import { prisma } from "../lib/prisma";
-import { parseBookingWindowUtc } from "../lib/time";
+import {
+  getDhakaTodayDate,
+  isValidDateString,
+  parseBookingWindowUtc,
+} from "../lib/time";
 import { TransactionRetryExhaustedError, withBookingTx } from "../lib/tx";
 import { verifyToken } from "../middleware/auth";
 
@@ -81,6 +85,13 @@ router.post("/", verifyToken, async (req: Request, res: Response): Promise<void>
     } catch (err) {
       res.status(400).json({
         message: err instanceof Error ? err.message : "Invalid booking date/time",
+      });
+      return;
+    }
+
+    if (windowUtc.startAt.getTime() < Date.now()) {
+      res.status(400).json({
+        message: "Cannot create a booking for a past date or time (Asia/Dhaka)",
       });
       return;
     }
@@ -179,10 +190,12 @@ router.post("/", verifyToken, async (req: Request, res: Response): Promise<void>
         }
       }
 
+      const nowUtc = new Date();
       const overlaps = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM Booking
         WHERE roomId = ${roomId}
           AND status IN ('PENDING', 'APPROVED')
+          AND endAt > ${nowUtc}
           AND startAt < ${windowUtc.endAt}
           AND endAt > ${windowUtc.startAt}
         LIMIT 1
@@ -201,7 +214,11 @@ router.post("/", verifyToken, async (req: Request, res: Response): Promise<void>
               none: {
                 status: { in: BLOCKING_STATUSES },
                 startAt: { lt: windowUtc.endAt },
-                endAt: { gt: windowUtc.startAt },
+                endAt: {
+                  gt: new Date(
+                    Math.max(nowUtc.getTime(), windowUtc.startAt.getTime())
+                  ),
+                },
               },
             },
           },
@@ -282,6 +299,76 @@ router.post("/", verifyToken, async (req: Request, res: Response): Promise<void>
   }
 });
 
+router.get("/calendar", verifyToken, async (req: Request, res: Response): Promise<void> => {
+  try {
+    if (!req.user) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+
+    await expireStaleBookings(prisma);
+
+    const startDate =
+      typeof req.query.startDate === "string" && isValidDateString(req.query.startDate.trim())
+        ? req.query.startDate.trim()
+        : getDhakaTodayDate();
+    const endDate =
+      typeof req.query.endDate === "string" && isValidDateString(req.query.endDate.trim())
+        ? req.query.endDate.trim()
+        : startDate;
+    const roomId =
+      typeof req.query.roomId === "string" && req.query.roomId.trim()
+        ? req.query.roomId.trim()
+        : undefined;
+
+    if (endDate < startDate) {
+      res.status(400).json({ message: "endDate must be on or after startDate" });
+      return;
+    }
+
+    const isAdmin = req.user.role === "ADMIN";
+    const bookings = await prisma.booking.findMany({
+      where: {
+        date: { gte: startDate, lte: endDate },
+        status: { in: BLOCKING_STATUSES },
+        endAt: { gt: new Date() },
+        room: { isArchived: false },
+        ...(roomId ? { roomId } : {}),
+      },
+      include: {
+        room: {
+          select: { id: true, name: true, type: true, status: true },
+        },
+        ...(isAdmin
+          ? {
+              user: { select: { name: true, email: true } },
+            }
+          : {}),
+      },
+      orderBy: [{ date: "asc" }, { startTime: "asc" }],
+    });
+
+    res.json({
+      startDate,
+      endDate,
+      bookings: bookings.map((b) => ({
+        id: b.id,
+        roomId: b.roomId,
+        roomName: b.room.name,
+        roomType: b.room.type,
+        date: b.date,
+        startTime: b.startTime,
+        endTime: b.endTime,
+        status: b.status,
+        ...(isAdmin && "user" in b ? { purpose: b.purpose, user: b.user } : {}),
+      })),
+    });
+  } catch (err) {
+    console.error("Calendar fetch error:", err);
+    res.status(500).json({ message: "Failed to load calendar bookings" });
+  }
+});
+
 router.get("/my", verifyToken, async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user) {
@@ -291,16 +378,42 @@ router.get("/my", verifyToken, async (req: Request, res: Response): Promise<void
 
     await expireStaleBookings(prisma);
 
-    const bookings = await prisma.booking.findMany({
-      where: { userId: req.user.id },
-      include: {
-        room: true,
-        reviewer: {
-          select: { id: true, name: true, email: true },
+    const statusParam =
+      typeof req.query.status === "string" ? req.query.status.trim().toUpperCase() : "";
+    const validStatuses = new Set<BookingStatus>([
+      "PENDING",
+      "APPROVED",
+      "REJECTED",
+      "CANCELLED",
+      "EXPIRED",
+    ]);
+    const statusFilter = validStatuses.has(statusParam as BookingStatus)
+      ? (statusParam as BookingStatus)
+      : undefined;
+
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+
+    const where = {
+      userId: req.user.id,
+      ...(statusFilter ? { status: statusFilter } : {}),
+    };
+
+    const [total, bookings] = await Promise.all([
+      prisma.booking.count({ where }),
+      prisma.booking.findMany({
+        where,
+        include: {
+          room: true,
+          reviewer: {
+            select: { id: true, name: true, email: true },
+          },
         },
-      },
-      orderBy: [{ startAt: "desc" }, { createdAt: "desc" }],
-    });
+        orderBy: [{ startAt: "desc" }, { createdAt: "desc" }],
+        ...(hasPagination ? { skip: (page - 1) * limit, take: limit } : {}),
+      }),
+    ]);
 
     res.json({
       bookings: bookings.map((b) => ({
@@ -308,6 +421,12 @@ router.get("/my", verifyToken, async (req: Request, res: Response): Promise<void
         checkInCode: b.checkInOtp,
         isCheckedIn: b.checkedIn,
       })),
+      pagination: {
+        page,
+        limit: hasPagination ? limit : total || 10,
+        total,
+        totalPages: hasPagination ? Math.max(1, Math.ceil(total / limit)) : 1,
+      },
     });
   } catch (err) {
     console.error("Get my bookings error:", err);

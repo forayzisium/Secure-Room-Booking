@@ -248,3 +248,67 @@ export async function sendVerificationEmail(
     `,
   });
 }
+
+export async function sendBookingStatusNotification(params: {
+  toEmail: string;
+  roomName: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  status: "APPROVED" | "REJECTED";
+  rejectionReason?: string | null;
+  checkInCode?: string | null;
+}): Promise<void> {
+  const isApproved = params.status === "APPROVED";
+  const subject = isApproved
+    ? `Boshen Booking Approved: ${params.roomName}`
+    : `Boshen Booking Rejected: ${params.roomName}`;
+
+  const lines = [
+    "Hello,",
+    "",
+    `Your room booking request has been ${params.status}.`,
+    `Room: ${params.roomName}`,
+    `Date: ${params.date}`,
+    `Time: ${params.startTime} - ${params.endTime} (Asia/Dhaka)`,
+  ];
+
+  if (isApproved && params.checkInCode) {
+    lines.push(`Check-in OTP: ${params.checkInCode}`);
+  }
+  if (!isApproved && params.rejectionReason) {
+    lines.push(`Reason: ${params.rejectionReason}`);
+  }
+  lines.push("", "Regards,", "Boshen Room Booking Team");
+
+  await sendEmailViaResend({
+    toEmail: params.toEmail,
+    subject,
+    text: lines.join("\n"),
+    html: `
+      <div style="font-family: Inter, Arial, sans-serif; color: #30251F; background-color: #F5F2EC; padding: 32px 16px;">
+        <div style="max-width: 520px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E4DBD0; border-radius: 16px; padding: 32px;">
+          <h2 style="margin: 0 0 12px; font-size: 20px; color: #30251F;">Booking ${params.status}</h2>
+          <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #74665C;">
+            Your reservation for <strong style="color: #30251F;">${params.roomName}</strong> on
+            <strong style="color: #30251F;">${params.date}</strong> (${params.startTime} - ${params.endTime})
+            has been <strong style="color: ${isApproved ? "#245B3C" : "#A43D2D"};">${params.status}</strong>.
+          </p>
+          ${
+            isApproved && params.checkInCode
+              ? `<p style="margin: 0 0 16px; font-size: 14px; color: #30251F;">Check-in OTP: <strong>${params.checkInCode}</strong></p>`
+              : ""
+          }
+          ${
+            !isApproved && params.rejectionReason
+              ? `<p style="margin: 0 0 16px; font-size: 14px; color: #A43D2D;">Reason: ${params.rejectionReason}</p>`
+              : ""
+          }
+          <p style="margin: 0; font-size: 13px; color: #30251F; font-weight: 600;">
+            Regards,<br/>Boshen Room Booking Team
+          </p>
+        </div>
+      </div>
+    `,
+  });
+}

@@ -27,6 +27,7 @@ router.get("/live", async (req: Request, res: Response): Promise<void> => {
           where: {
             date,
             status: "APPROVED",
+            endAt: { gt: new Date() },
           },
           orderBy: { startAt: "asc" },
           select: {
@@ -122,6 +123,7 @@ router.get("/", verifyToken, async (req: Request, res: Response): Promise<void> 
           where: {
             date,
             status: { in: BLOCKING_STATUSES },
+            endAt: { gt: new Date() },
           },
           orderBy: { startAt: "asc" },
           select: {
@@ -198,6 +200,7 @@ router.get("/:id", verifyToken, async (req: Request, res: Response): Promise<voi
           where: {
             date,
             status: { in: BLOCKING_STATUSES },
+            endAt: { gt: new Date() },
           },
           orderBy: { startAt: "asc" },
           select: {

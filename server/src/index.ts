@@ -88,6 +88,6 @@ app.use("/api/admin/rooms", adminRoomsRouter);
 app.use("/api/admin", adminRouter);
 
 app.listen(PORT, () => {
-  startExpirationScheduler(60_000);
+  startExpirationScheduler(15_000);
   console.log(`Server running on http://localhost:${PORT}`);
 });

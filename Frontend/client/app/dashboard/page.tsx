@@ -12,6 +12,9 @@ import {
   CheckCircle2,
   Building2,
   Loader2,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
 } from "lucide-react";
 import AuthGuard from "@/components/AuthGuard";
 import Navbar from "@/components/Navbar";
@@ -56,6 +59,28 @@ interface AlternativeRoom {
   building: string;
 }
 
+interface CalendarBooking {
+  id: string;
+  roomId: string;
+  roomName: string;
+  roomType: RoomType;
+  date: string;
+  startTime: string;
+  endTime: string;
+  status: "PENDING" | "APPROVED";
+}
+
+function getMonthBounds(year: number, monthIndex: number) {
+  const mm = String(monthIndex + 1).padStart(2, "0");
+  const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+  return {
+    startDate: `${year}-${mm}-01`,
+    endDate: `${year}-${mm}-${String(lastDay).padStart(2, "0")}`,
+    daysInMonth: lastDay,
+    firstWeekday: new Date(Date.UTC(year, monthIndex, 1)).getUTCDay(),
+  };
+}
+
 function DashboardContent({ user }: { user: User }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<FilterType>("ALL");
@@ -68,6 +93,7 @@ function DashboardContent({ user }: { user: User }) {
   const [fetchError, setFetchError] = useState("");
 
   const [selectedRoom, setSelectedRoom] = useState<ApiRoom | null>(null);
+  const [modalDate, setModalDate] = useState(getTodayDate);
   const [modalStartTime, setModalStartTime] = useState("10:00");
   const [modalEndTime, setModalEndTime] = useState("11:00");
   const [participantCount, setParticipantCount] = useState("1");
@@ -76,6 +102,15 @@ function DashboardContent({ user }: { user: User }) {
   const [alternativeRooms, setAlternativeRooms] = useState<AlternativeRoom[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState("");
+
+  const [viewMode, setViewMode] = useState<"list" | "calendar">("list");
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const [y, m] = getTodayDate().split("-").map(Number);
+    return { year: y || 2026, month: (m || 1) - 1 };
+  });
+  const [calendarRoomId, setCalendarRoomId] = useState("");
+  const [calendarBookings, setCalendarBookings] = useState<CalendarBooking[]>([]);
+  const [calendarLoading, setCalendarLoading] = useState(false);
 
   const loadRooms = useCallback(
     async (signal?: AbortSignal) => {
@@ -126,8 +161,45 @@ function DashboardContent({ user }: { user: User }) {
     };
   }, [loadRooms]);
 
+  const loadCalendar = useCallback(async () => {
+    if (viewMode !== "calendar") return;
+    const token = getStoredToken();
+    if (!token) return;
+    setCalendarLoading(true);
+    try {
+      const { startDate, endDate } = getMonthBounds(
+        calendarMonth.year,
+        calendarMonth.month
+      );
+      const params = new URLSearchParams({ startDate, endDate });
+      if (calendarRoomId) params.set("roomId", calendarRoomId);
+      const res = await fetch(`${API_BASE}/bookings/calendar?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setCalendarBookings(data.bookings || []);
+      }
+    } finally {
+      setCalendarLoading(false);
+    }
+  }, [viewMode, calendarMonth, calendarRoomId]);
+
+  useEffect(() => {
+    void loadCalendar();
+  }, [loadCalendar]);
+
+  useEffect(() => {
+    const syncTimer = setInterval(() => {
+      void loadRooms();
+      void loadCalendar();
+    }, 30_000);
+    return () => clearInterval(syncTimer);
+  }, [loadRooms, loadCalendar]);
+
   const openModal = (room: ApiRoom) => {
     setSelectedRoom(room);
+    setModalDate(date);
     setModalStartTime(startTime);
     setModalEndTime(endTime);
     setParticipantCount("1");
@@ -136,11 +208,27 @@ function DashboardContent({ user }: { user: User }) {
     setAlternativeRooms([]);
   };
 
+  const isPastDhakaStart = (d: string, t: string): boolean => {
+    if (!d || !t) return false;
+    const [y, m, day] = d.split("-").map(Number);
+    const [hh, mm] = t.split(":").map(Number);
+    if (!y || !m || !day || hh === undefined || mm === undefined) return false;
+    const utcMs = Date.UTC(y, m - 1, day, hh, mm, 0, 0) - 6 * 60 * 60 * 1000;
+    return utcMs < Date.now();
+  };
+
   const handleRequestSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!selectedRoom || submitting) return;
     setModalError("");
     setAlternativeRooms([]);
+
+    if (isPastDhakaStart(modalDate, modalStartTime)) {
+      setModalError(
+        "Cannot book a past date or time (Asia/Dhaka). Please select a future time slot."
+      );
+      return;
+    }
 
     if (modalEndTime <= modalStartTime) {
       setModalError("End time must be after start time.");
@@ -163,7 +251,7 @@ function DashboardContent({ user }: { user: User }) {
         },
         body: JSON.stringify({
           roomId: selectedRoom.id,
-          date,
+          date: modalDate,
           startTime: modalStartTime,
           endTime: modalEndTime,
           participantCount: Number(participantCount) || 1,
@@ -175,9 +263,10 @@ function DashboardContent({ user }: { user: User }) {
 
       if (res.status === 409 || data.conflict) {
         setModalError(
-          "Booking Blocked: Room is already reserved for this time slot"
+          `Sorry, ${selectedRoom.name} is no longer available for ${modalStartTime}–${modalEndTime}. Please choose another time or one of the free rooms below.`
         );
         setAlternativeRooms(data.alternativeRooms || []);
+        await loadRooms();
         return;
       }
 
@@ -214,12 +303,41 @@ function DashboardContent({ user }: { user: User }) {
             </p>
           </div>
 
-          {toast && (
-            <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#245B3C]/10 border border-[#245B3C]/30 text-sm font-medium text-[#245B3C] shadow-sm">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{toast}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-xl bg-[#E9E2D8] border border-[#E4DBD0] p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+                  viewMode === "list"
+                    ? "bg-[#A94E2B] text-[#FFFFFF] shadow-sm"
+                    : "text-[#74665C] hover:text-[#30251F]"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                List View
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("calendar")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+                  viewMode === "calendar"
+                    ? "bg-[#A94E2B] text-[#FFFFFF] shadow-sm"
+                    : "text-[#74665C] hover:text-[#30251F]"
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                Calendar View
+              </button>
             </div>
-          )}
+
+            {toast && (
+              <div className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#245B3C]/10 border border-[#245B3C]/30 text-sm font-medium text-[#245B3C] shadow-sm">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{toast}</span>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="rounded-2xl bg-[#E9E2D8] border border-[#E4DBD0] p-3.5 sm:p-4 mb-6 sm:mb-8 space-y-3">
@@ -302,7 +420,209 @@ function DashboardContent({ user }: { user: User }) {
           </div>
         )}
 
-        {loadingRooms ? (
+        {viewMode === "calendar" ? (
+          (() => {
+            const { daysInMonth, firstWeekday } = getMonthBounds(
+              calendarMonth.year,
+              calendarMonth.month
+            );
+            const monthLabel = new Date(
+              Date.UTC(calendarMonth.year, calendarMonth.month, 1)
+            ).toLocaleDateString("en-US", {
+              month: "long",
+              year: "numeric",
+              timeZone: "UTC",
+            });
+            const mm = String(calendarMonth.month + 1).padStart(2, "0");
+            const selectedDayBookings = calendarBookings.filter(
+              (b) => b.date === date
+            );
+            const busyRoomIdsForWindow = new Set(
+              selectedDayBookings
+                .filter((b) => b.startTime < endTime && b.endTime > startTime)
+                .map((b) => b.roomId)
+            );
+            const availableRoomsForDate = rooms.filter(
+              (r) =>
+                (!r.status || r.status === "AVAILABLE") &&
+                !busyRoomIdsForWindow.has(r.id) &&
+                (!calendarRoomId || r.id === calendarRoomId)
+            );
+
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-2 rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] p-4 sm:p-6 shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="Previous month"
+                        onClick={() =>
+                          setCalendarMonth((prev) =>
+                            prev.month === 0
+                              ? { year: prev.year - 1, month: 11 }
+                              : { year: prev.year, month: prev.month - 1 }
+                          )
+                        }
+                        className="p-2 rounded-xl bg-[#F5F2EC] border border-[#E4DBD0] text-[#30251F] hover:bg-[#E9E2D8] cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <h2 className="text-base sm:text-lg font-bold text-[#30251F] min-w-[140px] text-center">
+                        {monthLabel}
+                      </h2>
+                      <button
+                        type="button"
+                        aria-label="Next month"
+                        onClick={() =>
+                          setCalendarMonth((prev) =>
+                            prev.month === 11
+                              ? { year: prev.year + 1, month: 0 }
+                              : { year: prev.year, month: prev.month + 1 }
+                          )
+                        }
+                        className="p-2 rounded-xl bg-[#F5F2EC] border border-[#E4DBD0] text-[#30251F] hover:bg-[#E9E2D8] cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <select
+                      value={calendarRoomId}
+                      onChange={(e) => setCalendarRoomId(e.target.value)}
+                      className="h-10 px-3 rounded-xl border border-[#E4DBD0] bg-[#FFFFFF] text-xs font-semibold text-[#30251F]"
+                    >
+                      <option value="">All Rooms</option>
+                      {rooms.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold uppercase tracking-wider text-[#74665C] mb-2">
+                    {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
+                      <div key={d} className="py-1">
+                        {d}
+                      </div>
+                    ))}
+                  </div>
+
+                  {calendarLoading ? (
+                    <div className="py-16 flex items-center justify-center gap-2 text-sm text-[#74665C]">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#30251F]" />
+                      <span>Loading calendar...</span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {Array.from({ length: firstWeekday }).map((_, idx) => (
+                        <div key={`empty-${idx}`} className="h-14 sm:h-16 rounded-xl bg-[#F5F2EC]/40" />
+                      ))}
+                      {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+                        const cellDate = `${calendarMonth.year}-${mm}-${String(day).padStart(2, "0")}`;
+                        const dayBookings = calendarBookings.filter((b) => b.date === cellDate);
+                        const isSelected = cellDate === date;
+                        return (
+                          <button
+                            key={cellDate}
+                            type="button"
+                            onClick={() => setDate(cellDate)}
+                            className={`h-14 sm:h-16 p-1.5 rounded-xl border text-left flex flex-col justify-between transition cursor-pointer ${
+                              isSelected
+                                ? "bg-[#A94E2B] text-[#FFFFFF] border-[#A94E2B]"
+                                : "bg-[#FFFFFF] text-[#30251F] border-[#E4DBD0] hover:bg-[#F5F2EC]"
+                            }`}
+                          >
+                            <span className="text-xs font-semibold">{day}</span>
+                            {dayBookings.length > 0 && (
+                              <span
+                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-md truncate ${
+                                  isSelected
+                                    ? "bg-[#FFFFFF]/20 text-[#FFFFFF]"
+                                    : "bg-[#E9E2D8] text-[#30251F]"
+                                }`}
+                              >
+                                {dayBookings.length} booked
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] p-5 shadow-sm space-y-4">
+                  <div>
+                    <h3 className="text-base font-bold text-[#30251F]">
+                      Schedule for {date}
+                    </h3>
+                    <p className="text-xs text-[#74665C] mt-0.5">
+                      Asia/Dhaka • Window {startTime}–{endTime}
+                    </p>
+                  </div>
+
+                  <div>
+                    <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#74665C] mb-2">
+                      Booked Slots ({selectedDayBookings.length})
+                    </h4>
+                    {selectedDayBookings.length === 0 ? (
+                      <p className="text-xs text-[#245B3C] bg-[#245B3C]/10 rounded-xl p-3 font-medium">
+                        No booked slots on this date.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                        {selectedDayBookings.map((b) => (
+                          <div
+                            key={b.id}
+                            className="rounded-xl bg-[#F5F2EC] border border-[#E4DBD0] p-3 text-xs space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[#30251F] truncate">
+                                {b.roomName}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                                  b.status === "APPROVED"
+                                    ? "bg-[#245B3C]/10 text-[#245B3C]"
+                                    : "bg-[#E9E2D8] text-[#30251F]"
+                                }`}
+                              >
+                                {b.status}
+                              </span>
+                            </div>
+                            <div className="font-mono text-[#74665C]">
+                              {b.startTime} – {b.endTime}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <h4 className="text-[11px] font-semibold uppercase tracking-wider text-[#74665C] mb-2">
+                      Available for {startTime}–{endTime} ({availableRoomsForDate.length})
+                    </h4>
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableRoomsForDate.slice(0, 6).map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => openModal(r)}
+                          className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#245B3C]/10 text-[#245B3C] hover:brightness-95 cursor-pointer"
+                        >
+                          {r.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()
+        ) : loadingRooms ? (
           <div className="rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] p-12 flex items-center justify-center gap-2.5 text-sm text-[#74665C]">
             <Loader2 className="w-4 h-4 animate-spin text-[#30251F]" />
             <span>Loading rooms...</span>
@@ -444,7 +764,7 @@ function DashboardContent({ user }: { user: User }) {
           </div>
         )}
 
-        {!loadingRooms && rooms.length === 0 && !fetchError && (
+        {viewMode === "list" && !loadingRooms && rooms.length === 0 && !fetchError && (
           <div className="rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] p-10 sm:p-12 text-center">
             <p className="text-[#30251F] font-semibold">No matching rooms found</p>
             <p className="text-sm text-[#74665C] mt-1">
@@ -466,7 +786,7 @@ function DashboardContent({ user }: { user: User }) {
                   {selectedRoom.name}
                 </h3>
                 <p className="text-xs text-[#74665C] mt-0.5">
-                  Date: {date} • {selectedRoom.floor}
+                  Date: {modalDate} • {selectedRoom.floor}
                 </p>
               </div>
               <button
@@ -478,6 +798,28 @@ function DashboardContent({ user }: { user: User }) {
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {(() => {
+              const overlappingSlot =
+                modalDate === date &&
+                modalStartTime &&
+                modalEndTime &&
+                modalEndTime > modalStartTime
+                  ? selectedRoom.bookings.find(
+                      (b) => b.startTime < modalEndTime && b.endTime > modalStartTime
+                    )
+                  : undefined;
+              return overlappingSlot ? (
+                <div className="mb-4 rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-900 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                  <span>
+                    Conflict Warning: Selected time overlaps an existing{" "}
+                    <strong>{overlappingSlot.status}</strong> booking (
+                    {overlappingSlot.startTime}–{overlappingSlot.endTime}).
+                  </span>
+                </div>
+              ) : null;
+            })()}
 
             {modalError && (
               <div className="mb-4 rounded-xl bg-[#A43D2D]/10 border border-[#A43D2D]/30 p-3.5 text-sm">
@@ -512,7 +854,21 @@ function DashboardContent({ user }: { user: User }) {
               </div>
             )}
 
-            <form onSubmit={handleRequestSubmit} className="space-y-4">
+            <form onSubmit={handleRequestSubmit} noValidate className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#30251F] mb-1.5">
+                  Date (Asia/Dhaka)
+                </label>
+                <input
+                  type="date"
+                  min={getTodayDate()}
+                  required
+                  value={modalDate}
+                  onChange={(e) => setModalDate(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl bg-[#FFFFFF] border border-[#E4DBD0] text-sm text-[#30251F] focus:outline-none focus:border-[#30251F]"
+                />
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#30251F] mb-1.5">
