@@ -11,7 +11,11 @@ import {
   canTransitionBookingStatus,
   expireStaleBookings,
 } from "../lib/bookingState";
-import { isMailerConfigured, sendBookingStatusNotification } from "../lib/mailer";
+import {
+  getMailerConfigError,
+  isMailerConfigured,
+  sendBookingStatusNotification,
+} from "../lib/mailer";
 import { prisma } from "../lib/prisma";
 import { TransactionRetryExhaustedError, withBookingTx } from "../lib/tx";
 import { requireAdmin, verifyToken } from "../middleware/auth";
@@ -302,6 +306,11 @@ router.patch(
         } catch (mailErr) {
           console.error("Approval notification email failed:", mailErr);
         }
+      } else {
+        console.error(
+          "Approval notification email skipped:",
+          getMailerConfigError()
+        );
       }
 
       res.json({
@@ -431,6 +440,11 @@ router.patch(
         } catch (mailErr) {
           console.error("Rejection notification email failed:", mailErr);
         }
+      } else {
+        console.error(
+          "Rejection notification email skipped:",
+          getMailerConfigError()
+        );
       }
 
       res.json({

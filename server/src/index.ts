@@ -4,7 +4,7 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { startExpirationScheduler } from "./lib/bookingState";
-import { verifySmtpConnection } from "./lib/mailer";
+import { verifyResendConnection } from "./lib/mailer";
 import { prisma } from "./lib/prisma";
 import { getJwtSecret } from "./middleware/auth";
 import adminRouter from "./routes/admin";
@@ -125,7 +125,7 @@ app.get("/health", (_req, res) => {
 });
 
 app.get("/health/email", async (_req, res) => {
-  const status = await verifySmtpConnection();
+  const status = await verifyResendConnection();
   res.status(status.connected ? 200 : 503).json(status);
 });
 

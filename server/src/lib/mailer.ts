@@ -1,74 +1,138 @@
 import { Resend } from "resend";
 
 const DEFAULT_TEST_SENDER = "Boshen <onboarding@resend.dev>";
+const PRODUCTION_FRONTEND_ORIGIN = "https://boshen-ashen.vercel.app";
 
-function getResendConfig() {
-  const apiKey = process.env.RESEND_API_KEY?.trim() || "";
-  const fromEmail = process.env.RESEND_FROM_EMAIL?.trim() || DEFAULT_TEST_SENDER;
-  const frontendUrl = process.env.FRONTEND_URL?.trim() || "";
-  const testMode = process.env.RESEND_TEST_MODE?.trim().toLowerCase() === "true";
-  const testRecipient = process.env.RESEND_TEST_RECIPIENT_EMAIL?.trim().toLowerCase() || "";
+interface ResendConfig {
+  apiKey: string;
+  from: string;
+  frontendUrl: string;
+  restrictToTestRecipient: boolean;
+  testRecipient: string;
+}
+
+function stripWrappingQuotes(value?: string): string {
+  return (value || "").trim().replace(/^["']|["']$/g, "");
+}
+
+function isLocalhostHost(hostname: string): boolean {
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "::1" ||
+    hostname === "[::1]"
+  );
+}
+
+export function resolveEmailFrontendUrl(): string {
+  const isProd = process.env.NODE_ENV === "production";
+  const rawList = stripWrappingQuotes(process.env.FRONTEND_URL);
+  const candidates = rawList
+    .split(",")
+    .map((entry) => stripWrappingQuotes(entry))
+    .filter(Boolean);
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        continue;
+      }
+      if (isProd && isLocalhostHost(parsed.hostname)) {
+        continue;
+      }
+      return parsed.origin;
+    } catch {
+      continue;
+    }
+  }
+
+  return isProd ? PRODUCTION_FRONTEND_ORIGIN : "http://localhost:3000";
+}
+
+function validateResendConfig(): { config: ResendConfig | null; error: string | null } {
+  const apiKey = stripWrappingQuotes(process.env.RESEND_API_KEY);
+  const rawFromEmail = stripWrappingQuotes(process.env.RESEND_FROM_EMAIL);
+  const fromEmail = rawFromEmail || DEFAULT_TEST_SENDER;
+  const frontendUrl = resolveEmailFrontendUrl();
+  const testMode =
+    stripWrappingQuotes(process.env.RESEND_TEST_MODE).toLowerCase() === "true";
+  const testRecipient = stripWrappingQuotes(
+    process.env.RESEND_TEST_RECIPIENT_EMAIL
+  ).toLowerCase();
   const isProd = process.env.NODE_ENV === "production";
   const usesSandboxSender = fromEmail.toLowerCase().includes("onboarding@resend.dev");
 
-  if (!apiKey || !frontendUrl) {
-    throw new Error(
-      "Email delivery is not configured (missing RESEND_API_KEY or FRONTEND_URL)."
-    );
+  if (!apiKey) {
+    return {
+      config: null,
+      error: "Resend email delivery is not configured on the server (missing RESEND_API_KEY).",
+    };
   }
 
-  // Development-only guard: prevent sandbox sender or test mode in production
-  if (isProd && (testMode || usesSandboxSender)) {
-    throw new Error(
-      "Resend temporary testing mode (onboarding@resend.dev / RESEND_TEST_MODE) is restricted to development only."
-    );
+  if (isProd && testMode) {
+    return {
+      config: null,
+      error:
+        "Resend temporary testing mode (RESEND_TEST_MODE=true) is not allowed in production. Set RESEND_TEST_MODE=false and configure a verified RESEND_FROM_EMAIL.",
+    };
+  }
+
+  if (isProd && (!rawFromEmail || usesSandboxSender)) {
+    return {
+      config: null,
+      error:
+        "Resend email delivery in production requires a verified RESEND_FROM_EMAIL sender domain (cannot be empty or onboarding@resend.dev).",
+    };
   }
 
   if ((testMode || usesSandboxSender) && !testRecipient) {
-    throw new Error(
-      "RESEND_TEST_RECIPIENT_EMAIL is required when using Resend temporary testing mode."
-    );
+    return {
+      config: null,
+      error:
+        "RESEND_TEST_RECIPIENT_EMAIL is required when using Resend temporary testing mode.",
+    };
   }
 
   return {
-    apiKey,
-    from: fromEmail,
-    frontendUrl: frontendUrl.replace(/\/+$/, ""),
-    restrictToTestRecipient: testMode || usesSandboxSender,
-    testRecipient,
+    config: {
+      apiKey,
+      from: fromEmail,
+      frontendUrl,
+      restrictToTestRecipient: testMode || usesSandboxSender,
+      testRecipient,
+    },
+    error: null,
   };
 }
 
-export function isMailerConfigured(): boolean {
-  const apiKey = process.env.RESEND_API_KEY?.trim();
-  const frontendUrl = process.env.FRONTEND_URL?.trim();
-  if (!apiKey || !frontendUrl) return false;
-
-  const fromEmail = (process.env.RESEND_FROM_EMAIL?.trim() || DEFAULT_TEST_SENDER).toLowerCase();
-  const testMode = process.env.RESEND_TEST_MODE?.trim().toLowerCase() === "true";
-  const usesSandboxSender = fromEmail.includes("onboarding@resend.dev");
-
-  if (process.env.NODE_ENV === "production" && (testMode || usesSandboxSender)) {
-    return false;
+function getResendConfig(): ResendConfig {
+  const { config, error } = validateResendConfig();
+  if (!config) {
+    throw new Error(error || "Resend email delivery is not configured.");
   }
-  if ((testMode || usesSandboxSender) && !process.env.RESEND_TEST_RECIPIENT_EMAIL?.trim()) {
-    return false;
-  }
-
-  return true;
+  return config;
 }
 
-export async function verifySmtpConnection(): Promise<{
+export function getMailerConfigError(): string | null {
+  return validateResendConfig().error;
+}
+
+export function isMailerConfigured(): boolean {
+  return validateResendConfig().error === null;
+}
+
+export async function verifyResendConnection(): Promise<{
   configured: boolean;
   connected: boolean;
   message: string;
 }> {
-  if (!isMailerConfigured()) {
+  const configError = getMailerConfigError();
+  if (configError) {
     return {
       configured: false,
       connected: false,
-      message:
-        "Resend email delivery is not configured (requires RESEND_API_KEY, FRONTEND_URL, and RESEND_TEST_RECIPIENT_EMAIL in testing mode).",
+      message: configError,
     };
   }
 
@@ -102,6 +166,8 @@ export async function verifySmtpConnection(): Promise<{
     };
   }
 }
+
+export const verifySmtpConnection = verifyResendConnection;
 
 async function sendEmailViaResend(params: {
   toEmail: string;

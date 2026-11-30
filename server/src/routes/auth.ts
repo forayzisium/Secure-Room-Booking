@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma";
 import {
+  getMailerConfigError,
   isMailerConfigured,
   sendPasswordChangedNotification,
   sendPasswordResetEmail,
@@ -219,18 +220,25 @@ router.post(
         },
       });
 
-      if (isMailerConfigured()) {
+      let emailSent = false;
+      const mailerError = getMailerConfigError();
+      if (!mailerError) {
         try {
           await sendVerificationEmail(user.email, rawVerifyToken);
+          emailSent = true;
         } catch (mailErr) {
           console.error("Verification email send failed:", mailErr);
         }
+      } else {
+        console.error("Verification email skipped:", mailerError);
       }
 
       res.status(201).json({
         user,
-        message:
-          "Account registered and pending email & identity verification.",
+        emailSent,
+        message: emailSent
+          ? "Account registered and pending email & identity verification."
+          : "Account registered, but the verification email could not be delivered right now. Please use Resend Verification once email delivery is configured.",
       });
     } catch (err) {
       console.error("Register error:", err);
@@ -350,11 +358,9 @@ router.post(
         return;
       }
 
-      if (!isMailerConfigured()) {
-        res.status(503).json({
-          message:
-            "Email delivery is not configured on the server (missing SMTP settings).",
-        });
+      const mailerError = getMailerConfigError();
+      if (mailerError) {
+        res.status(503).json({ message: mailerError });
         return;
       }
 
@@ -395,7 +401,16 @@ router.post(
           });
         });
 
-        await sendVerificationEmail(user.email, rawToken);
+        try {
+          await sendVerificationEmail(user.email, rawToken);
+        } catch (mailErr) {
+          console.error("Resend verification email delivery failed:", mailErr);
+          res.status(503).json({
+            message:
+              "Unable to deliver verification email via Resend right now. Please verify RESEND_API_KEY and RESEND_FROM_EMAIL.",
+          });
+          return;
+        }
       }
 
       res.json({
@@ -512,6 +527,12 @@ router.post(
           message:
             "Too many reset requests. Please wait 15 minutes before trying again.",
         });
+        return;
+      }
+
+      const mailerError = getMailerConfigError();
+      if (mailerError) {
+        res.status(503).json({ message: mailerError });
         return;
       }
 
