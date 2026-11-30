@@ -21,7 +21,7 @@ router.get("/live", async (req: Request, res: Response): Promise<void> => {
     const date = dateParam && isValidDateString(dateParam) ? dateParam : getUtcTodayDate();
 
     const rooms = await prisma.room.findMany({
-      where: { isActive: true },
+      where: { isArchived: false },
       include: {
         bookings: {
           where: {
@@ -44,7 +44,13 @@ router.get("/live", async (req: Request, res: Response): Promise<void> => {
       orderBy: { name: "asc" },
     });
 
-    res.json({ date, rooms });
+    res.json({
+      date,
+      rooms: rooms.map((r) => ({
+        ...r,
+        facilities: Array.isArray(r.facilities) ? r.facilities : [],
+      })),
+    });
   } catch (err) {
     console.error("Get live rooms error:", err);
     res.status(500).json({ message: "Failed to fetch live room status" });
@@ -100,7 +106,7 @@ router.get("/", verifyToken, async (req: Request, res: Response): Promise<void> 
 
     const rooms = await prisma.room.findMany({
       where: {
-        ...(includeInactive ? {} : { isActive: true }),
+        isArchived: false,
         ...(typeFilter ? { type: typeFilter } : {}),
         ...(search
           ? {
@@ -149,6 +155,10 @@ router.get("/", verifyToken, async (req: Request, res: Response): Promise<void> 
         capacity: room.capacity,
         building: room.building,
         isActive: room.isActive,
+        status: room.status,
+        isArchived: room.isArchived,
+        facilities: Array.isArray(room.facilities) ? room.facilities : [],
+        imageUrl: room.imageUrl,
         bookings: room.bookings,
         isBusy,
       };

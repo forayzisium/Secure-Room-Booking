@@ -443,7 +443,7 @@ function ProfileContent({ user }: { user: User }) {
             <button
               type="submit"
               disabled={pwLoading}
-              className="w-full sm:w-auto px-6 h-12 rounded-xl bg-[#30251F] text-[#FFFFFF] font-semibold text-sm hover:bg-[#30251F]/90 disabled:opacity-60 disabled:cursor-not-allowed transition flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full sm:w-auto px-6 h-12 rounded-xl bg-[#A94E2B] text-[#FFFFFF] font-semibold text-sm hover:bg-[#934223] disabled:opacity-60 disabled:cursor-not-allowed transition flex items-center justify-center gap-2 cursor-pointer"
             >
               {pwLoading && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{pwLoading ? "Updating..." : "Update Password"}</span>

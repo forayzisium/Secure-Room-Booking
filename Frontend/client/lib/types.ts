@@ -52,6 +52,7 @@ export interface User {
 }
 
 export type RoomType = "CLASSROOM" | "LAB" | "SEMINAR";
+export type RoomStatus = "AVAILABLE" | "UNAVAILABLE" | "MAINTENANCE";
 
 export interface Room {
   id: string;
@@ -61,6 +62,10 @@ export interface Room {
   capacity: number;
   building: string;
   isActive?: boolean;
+  status?: RoomStatus;
+  isArchived?: boolean;
+  facilities?: string[];
+  imageUrl?: string | null;
 }
 
 export type BookingStatus =

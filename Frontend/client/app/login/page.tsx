@@ -144,7 +144,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full py-3 px-4 rounded-xl bg-[#30251F] text-[#FFFFFF] font-semibold text-sm hover:bg-[#30251F]/90 focus:outline-none focus:ring-2 focus:ring-[#30251F]/30 disabled:opacity-60 disabled:cursor-not-allowed transition flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full py-3 px-4 rounded-xl bg-[#A94E2B] text-[#FFFFFF] font-semibold text-sm hover:bg-[#934223] focus:outline-none focus:ring-2 focus:ring-[#A94E2B]/30 disabled:opacity-60 disabled:cursor-not-allowed transition flex items-center justify-center gap-2 cursor-pointer"
         >
           {loading && <Loader2 className="w-4 h-4 animate-spin" />}
           <span>{loading ? "Signing In..." : "Sign In to Your Account"}</span>

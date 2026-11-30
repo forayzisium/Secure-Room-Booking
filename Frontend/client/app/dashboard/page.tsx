@@ -20,6 +20,7 @@ import { getTodayDate } from "@/lib/store";
 import { RoomType, User } from "@/lib/types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+const SERVER_ORIGIN = API_BASE.replace(/\/api\/?$/, "");
 
 type FilterType = "ALL" | RoomType;
 const FILTERS: FilterType[] = ["ALL", "CLASSROOM", "LAB", "SEMINAR"];
@@ -39,6 +40,9 @@ interface ApiRoom {
   floor: string;
   capacity: number;
   building: string;
+  status?: "AVAILABLE" | "UNAVAILABLE" | "MAINTENANCE";
+  facilities?: string[];
+  imageUrl?: string | null;
   bookings: RoomSlot[];
   isBusy: boolean;
 }
@@ -239,7 +243,7 @@ function DashboardContent({ user }: { user: User }) {
                   onClick={() => setFilter(type)}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
                     filter === type
-                      ? "bg-[#30251F] text-[#FFFFFF] shadow-sm"
+                      ? "bg-[#A94E2B] text-[#FFFFFF] shadow-sm"
                       : "bg-[#FFFFFF] text-[#74665C] border border-[#E4DBD0] hover:text-[#30251F]"
                   }`}
                 >
@@ -319,6 +323,17 @@ function DashboardContent({ user }: { user: User }) {
                   className="min-w-0 rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] shadow-sm p-5 sm:p-6 flex flex-col justify-between hover:border-[#74665C]/50 transition"
                 >
                   <div>
+                    {room.imageUrl && (
+                      <img
+                        src={
+                          room.imageUrl.startsWith("/uploads/")
+                            ? `${SERVER_ORIGIN}${room.imageUrl}`
+                            : room.imageUrl
+                        }
+                        alt={room.name}
+                        className="w-full h-36 object-cover rounded-xl border border-[#E4DBD0] mb-4"
+                      />
+                    )}
                     <div className="flex items-start justify-between gap-3 mb-3">
                       <h2 className="text-lg font-semibold tracking-tight text-[#30251F] leading-snug break-words">
                         {room.name}
@@ -329,12 +344,20 @@ function DashboardContent({ user }: { user: User }) {
                         </span>
                         <span
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold tracking-wide ${
-                            isBusy
-                              ? "bg-[#A43D2D]/10 text-[#A43D2D]"
-                              : "bg-[#245B3C]/10 text-[#245B3C]"
+                            room.status === "MAINTENANCE"
+                              ? "bg-amber-500/15 text-amber-800"
+                              : room.status === "UNAVAILABLE"
+                                ? "bg-[#74665C]/15 text-[#74665C]"
+                                : isBusy
+                                  ? "bg-[#A43D2D]/10 text-[#A43D2D]"
+                                  : "bg-[#245B3C]/10 text-[#245B3C]"
                           }`}
                         >
-                          {isBusy ? "BUSY" : "FREE"}
+                          {room.status && room.status !== "AVAILABLE"
+                            ? room.status
+                            : isBusy
+                              ? "BUSY"
+                              : "FREE"}
                         </span>
                       </div>
                     </div>
@@ -353,6 +376,24 @@ function DashboardContent({ user }: { user: User }) {
                         {room.capacity} Seats
                       </span>
                     </div>
+
+                    {room.facilities && room.facilities.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mb-4">
+                        {room.facilities.slice(0, 4).map((fac) => (
+                          <span
+                            key={fac}
+                            className="px-2 py-0.5 rounded-md bg-[#F5F2EC] border border-[#E4DBD0] text-[11px] text-[#30251F]"
+                          >
+                            {fac}
+                          </span>
+                        ))}
+                        {room.facilities.length > 4 && (
+                          <span className="px-2 py-0.5 rounded-md bg-[#E9E2D8] text-[11px] text-[#74665C]">
+                            +{room.facilities.length - 4}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     <div className="rounded-xl bg-[#F5F2EC] border border-[#E4DBD0] p-3.5 mb-5">
                       <div className="flex items-center justify-between mb-2">
@@ -387,10 +428,15 @@ function DashboardContent({ user }: { user: User }) {
 
                   <button
                     type="button"
+                    disabled={Boolean(room.status && room.status !== "AVAILABLE")}
                     onClick={() => openModal(room)}
-                    className="w-full h-11 rounded-xl bg-[#30251F] text-[#FFFFFF] font-semibold text-sm hover:bg-[#30251F]/90 transition cursor-pointer"
+                    className="w-full h-11 rounded-xl bg-[#A94E2B] text-[#FFFFFF] font-semibold text-sm hover:bg-[#934223] disabled:bg-[#E9E2D8] disabled:text-[#74665C] disabled:cursor-not-allowed transition cursor-pointer"
                   >
-                    Request Room
+                    {room.status === "MAINTENANCE"
+                      ? "Under Maintenance"
+                      : room.status === "UNAVAILABLE"
+                        ? "Currently Unavailable"
+                        : "Request Room"}
                   </button>
                 </div>
               );
@@ -534,7 +580,7 @@ function DashboardContent({ user }: { user: User }) {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="flex-1 h-11 rounded-xl bg-[#30251F] text-[#FFFFFF] text-sm font-semibold hover:bg-[#30251F]/90 disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
+                  className="flex-1 h-11 rounded-xl bg-[#A94E2B] text-[#FFFFFF] text-sm font-semibold hover:bg-[#934223] disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>{submitting ? "Submitting..." : "Submit Request"}</span>

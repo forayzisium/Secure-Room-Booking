@@ -154,10 +154,28 @@ async function main() {
 
   const rooms = [];
   for (const r of roomSeedData) {
+    const defaultFacilities =
+      r.type === "LAB"
+        ? ["AC", "Computers", "Projector", "Wi-Fi"]
+        : r.type === "SEMINAR"
+          ? ["AC", "Projector", "Sound System", "Wi-Fi"]
+          : ["AC", "Projector", "Whiteboard", "Wi-Fi"];
+
     const room = await prisma.room.upsert({
       where: { name: r.name },
-      update: { isActive: true },
-      create: { ...r, isActive: true },
+      update: {
+        isActive: true,
+        status: "AVAILABLE",
+        isArchived: false,
+        facilities: defaultFacilities,
+      },
+      create: {
+        ...r,
+        isActive: true,
+        status: "AVAILABLE",
+        isArchived: false,
+        facilities: defaultFacilities,
+      },
     });
     rooms.push(room);
   }

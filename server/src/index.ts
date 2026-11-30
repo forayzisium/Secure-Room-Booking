@@ -1,34 +1,93 @@
 import "dotenv/config";
+import path from "path";
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import { startExpirationScheduler } from "./lib/bookingState";
+import { verifySmtpConnection } from "./lib/mailer";
+import adminRouter from "./routes/admin";
+import adminRoomsRouter from "./routes/adminRooms";
 import authRouter from "./routes/auth";
-import { requireAdmin, verifyToken } from "./middleware/auth";
+import bookingsRouter from "./routes/bookings";
+import roomsRouter from "./routes/rooms";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  })
+);
+
+const allowedOrigins = new Set(
+  [
+    process.env.FRONTEND_URL || "http://localhost:3000",
+    ...(process.env.NODE_ENV !== "production"
+      ? ["http://localhost:3000", "http://127.0.0.1:3000"]
+      : []),
+  ].map((o) => o.replace(/\/+$/, ""))
+);
+
+app.use(
   cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:3000",
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ""))) {
+        callback(null, true);
+      } else {
+        callback(new Error("Not allowed by CORS"));
+      }
+    },
     credentials: true,
   })
 );
 app.use(express.json({ limit: "16kb" }));
 
+const authStrictLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many authentication attempts, please try again later." },
+});
+
+const apiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many requests, please slow down." },
+});
+
 app.get("/", (_req, res) => {
   res.json({ ok: true, service: "Boshen API" });
 });
 
-app.use("/api/auth", authRouter);
-
-app.get("/api/admin/ping", verifyToken, requireAdmin, (req, res) => {
-  res.json({
-    ok: true,
-    message: "Admin RBAC verified",
-    user: req.user,
-  });
+app.get("/health", (_req, res) => {
+  res.json({ ok: true, status: "healthy" });
 });
 
+app.get("/health/email", async (_req, res) => {
+  const status = await verifySmtpConnection();
+  res.status(status.connected ? 200 : 503).json(status);
+});
+
+app.use("/api/auth/login", authStrictLimiter);
+app.use("/api/auth/register", authStrictLimiter);
+app.use("/api/auth/forgot-password", authStrictLimiter);
+app.use("/api/auth/reset-password", authStrictLimiter);
+app.use("/api", apiLimiter);
+
+app.use("/uploads", express.static(path.resolve(__dirname, "../uploads")));
+
+app.use("/api/auth", authRouter);
+app.use("/api/rooms", roomsRouter);
+app.use("/api/bookings", bookingsRouter);
+app.use("/api/admin/rooms", adminRoomsRouter);
+app.use("/api/admin", adminRouter);
+
 app.listen(PORT, () => {
+  startExpirationScheduler(60_000);
   console.log(`Server running on http://localhost:${PORT}`);
 });
