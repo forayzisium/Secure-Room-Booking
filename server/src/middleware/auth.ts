@@ -18,7 +18,12 @@ declare global {
 }
 
 export function getJwtSecret(): string {
-  return process.env.JWT_SECRET || "boshen-dev-jwt-secret";
+  const secret = process.env.JWT_SECRET?.trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("FATAL: JWT_SECRET environment variable is required in production.");
+  }
+  return "boshen-dev-jwt-secret";
 }
 
 export async function verifyToken(

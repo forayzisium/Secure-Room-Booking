@@ -160,7 +160,6 @@ router.get("/", verifyToken, async (req: Request, res: Response): Promise<void> 
         status: room.status,
         isArchived: room.isArchived,
         facilities: Array.isArray(room.facilities) ? room.facilities : [],
-        imageUrl: room.imageUrl,
         bookings: room.bookings,
         isBusy,
       };

@@ -181,7 +181,6 @@ model Room {
   isArchived Boolean    @default(false)
   archivedAt DateTime?
   facilities Json?
-  imageUrl   String?
   createdAt  DateTime   @default(now())
   updatedAt  DateTime   @default(now()) @updatedAt
   bookings   Booking[]

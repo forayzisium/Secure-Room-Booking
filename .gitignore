@@ -1,1 +1,11 @@
 node_modules/
+.next/
+dist/
+.env
+.env.*
+!.env.example
+server/uploads/
+server/.agents/
+server/.claude/
+server/.cursor/
+server/.devin/

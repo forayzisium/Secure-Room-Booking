@@ -1,19 +1,24 @@
 import "dotenv/config";
-import path from "path";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import { startExpirationScheduler } from "./lib/bookingState";
 import { verifySmtpConnection } from "./lib/mailer";
+import { prisma } from "./lib/prisma";
+import { getJwtSecret } from "./middleware/auth";
 import adminRouter from "./routes/admin";
 import adminRoomsRouter from "./routes/adminRooms";
 import authRouter from "./routes/auth";
 import bookingsRouter from "./routes/bookings";
 import roomsRouter from "./routes/rooms";
 
+getJwtSecret();
+
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+app.set("trust proxy", 1);
 
 app.use(
   helmet({
@@ -79,15 +84,29 @@ app.use("/api/auth/forgot-password", authStrictLimiter);
 app.use("/api/auth/reset-password", authStrictLimiter);
 app.use("/api", apiLimiter);
 
-app.use("/uploads", express.static(path.resolve(__dirname, "../uploads")));
-
 app.use("/api/auth", authRouter);
 app.use("/api/rooms", roomsRouter);
 app.use("/api/bookings", bookingsRouter);
 app.use("/api/admin/rooms", adminRoomsRouter);
 app.use("/api/admin", adminRouter);
 
-app.listen(PORT, () => {
-  startExpirationScheduler(15_000);
+const stopScheduler = startExpirationScheduler(15_000);
+const server = app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
+});
+
+async function shutdown(signal: string) {
+  console.log(`Received ${signal}, shutting down gracefully...`);
+  stopScheduler();
+  server.close(async () => {
+    await prisma.$disconnect();
+    process.exit(0);
+  });
+}
+
+process.on("SIGTERM", () => {
+  void shutdown("SIGTERM");
+});
+process.on("SIGINT", () => {
+  void shutdown("SIGINT");
 });

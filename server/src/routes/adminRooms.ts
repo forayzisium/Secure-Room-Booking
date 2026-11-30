@@ -1,10 +1,6 @@
-import crypto from "crypto";
-import fs from "fs";
-import path from "path";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import type { RoomStatus, RoomType } from "@prisma/client";
-import multer from "multer";
 import { appendAuditLog } from "../lib/audit";
 import { BLOCKING_STATUSES, expireStaleBookings } from "../lib/bookingState";
 import { prisma } from "../lib/prisma";
@@ -18,14 +14,6 @@ const VALID_STATUSES = new Set<RoomStatus>([
   "UNAVAILABLE",
   "MAINTENANCE",
 ]);
-
-const UPLOAD_DIR = path.resolve(__dirname, "../../uploads/rooms");
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 2 * 1024 * 1024 },
-});
 
 class RoomRuleError extends Error {
   status: number;
@@ -52,64 +40,6 @@ function sanitizeFacilities(raw: unknown): string[] {
     }
   }
   return result.slice(0, 20);
-}
-
-function sanitizeImageUrl(raw: unknown): string | null {
-  if (raw === null || raw === undefined || raw === "") return null;
-  if (typeof raw !== "string") {
-    throw new RoomRuleError(400, "Invalid imageUrl format");
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (
-    trimmed.startsWith("/uploads/rooms/") ||
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("http://")
-  ) {
-    return trimmed.slice(0, 190);
-  }
-  throw new RoomRuleError(
-    400,
-    "imageUrl must start with https://, http://, or /uploads/rooms/"
-  );
-}
-
-function detectImageExtension(
-  buffer: Buffer,
-  mimetype: string,
-  originalName: string
-): "jpg" | "png" | "webp" | null {
-  const ext = path.extname(originalName).toLowerCase();
-  const isJpeg =
-    buffer.length >= 3 &&
-    buffer[0] === 0xff &&
-    buffer[1] === 0xd8 &&
-    buffer[2] === 0xff;
-  const isPng =
-    buffer.length >= 8 &&
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47 &&
-    buffer[4] === 0x0d &&
-    buffer[5] === 0x0a &&
-    buffer[6] === 0x1a &&
-    buffer[7] === 0x0a;
-  const isWebp =
-    buffer.length >= 12 &&
-    buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
-    buffer.subarray(8, 12).toString("ascii") === "WEBP";
-
-  if (isJpeg && mimetype === "image/jpeg" && [".jpg", ".jpeg"].includes(ext)) {
-    return "jpg";
-  }
-  if (isPng && mimetype === "image/png" && ext === ".png") {
-    return "png";
-  }
-  if (isWebp && mimetype === "image/webp" && ext === ".webp") {
-    return "webp";
-  }
-  return null;
 }
 
 router.use(verifyToken, requireAdmin);
@@ -154,7 +84,6 @@ router.get("/", async (req: Request, res: Response): Promise<void> => {
         isArchived: r.isArchived,
         archivedAt: r.archivedAt,
         facilities: Array.isArray(r.facilities) ? r.facilities : [],
-        imageUrl: r.imageUrl,
         activeBookingCount: r.bookings.length,
         totalBookingCount: r._count.bookings,
         createdAt: r.createdAt,
@@ -184,7 +113,6 @@ router.post("/", async (req: Request, res: Response): Promise<void> => {
       .toUpperCase()) as RoomStatus;
     const capacity = Number(body.capacity);
     const facilities = sanitizeFacilities(body.facilities);
-    const imageUrl = sanitizeImageUrl(body.imageUrl);
 
     if (!name || !floor || !building) {
       res.status(400).json({ message: "Name, floor, and building are required" });
@@ -223,7 +151,6 @@ router.post("/", async (req: Request, res: Response): Promise<void> => {
           isActive: status === "AVAILABLE",
           isArchived: false,
           facilities,
-          imageUrl,
         },
       });
 
@@ -348,8 +275,6 @@ router.patch("/:id", async (req: Request, res: Response): Promise<void> => {
         body.facilities !== undefined
           ? sanitizeFacilities(body.facilities)
           : undefined;
-      const nextImageUrl =
-        body.imageUrl !== undefined ? sanitizeImageUrl(body.imageUrl) : undefined;
 
       const isArchived = Boolean(existing.isArchived);
       const nextIsActive = !isArchived && nextStatus === "AVAILABLE";
@@ -365,7 +290,6 @@ router.patch("/:id", async (req: Request, res: Response): Promise<void> => {
           status: nextStatus,
           isActive: nextIsActive,
           ...(nextFacilities !== undefined ? { facilities: nextFacilities } : {}),
-          ...(nextImageUrl !== undefined ? { imageUrl: nextImageUrl } : {}),
         },
       });
 
@@ -544,113 +468,5 @@ router.patch("/:id/restore", async (req: Request, res: Response): Promise<void> 
     res.status(500).json({ message: "Failed to restore room" });
   }
 });
-
-router.post(
-  "/:id/image",
-  (req: Request, res: Response, next) => {
-    upload.single("image")(req, res, (err) => {
-      if (err instanceof multer.MulterError) {
-        if (err.code === "LIMIT_FILE_SIZE") {
-          res.status(400).json({ message: "Image size must not exceed 2 MB" });
-          return;
-        }
-        res.status(400).json({ message: err.message });
-        return;
-      }
-      if (err) {
-        res.status(400).json({ message: "Invalid image upload" });
-        return;
-      }
-      next();
-    });
-  },
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      if (!req.user) {
-        res.status(401).json({ message: "Unauthorized" });
-        return;
-      }
-
-      const roomId = String(req.params.id);
-      const file = req.file;
-      if (!file) {
-        res.status(400).json({ message: "Image file is required" });
-        return;
-      }
-
-      const ext = detectImageExtension(
-        file.buffer,
-        file.mimetype,
-        file.originalname
-      );
-      if (!ext) {
-        res.status(400).json({
-          message: "Only valid JPEG, PNG, and WebP images are allowed",
-        });
-        return;
-      }
-
-      const safeFilename = `room-${crypto.randomUUID()}.${ext}`;
-      const targetPath = path.resolve(UPLOAD_DIR, safeFilename);
-      if (!targetPath.startsWith(UPLOAD_DIR + path.sep)) {
-        res.status(400).json({ message: "Invalid file path" });
-        return;
-      }
-
-      fs.writeFileSync(targetPath, file.buffer);
-      const publicUrl = `/uploads/rooms/${safeFilename}`;
-      const adminId = req.user.id;
-      const adminEmail = req.user.email;
-
-      const updated = await withBookingTx(async (tx) => {
-        const locked = await tx.$queryRaw<
-          Array<{ id: string; name: string; imageUrl: string | null }>
-        >`
-          SELECT id, name, imageUrl FROM Room WHERE id = ${roomId} FOR UPDATE
-        `;
-
-        const existing = locked[0];
-        if (!existing) {
-          fs.unlinkSync(targetPath);
-          throw new RoomRuleError(404, "Room not found");
-        }
-
-        const saved = await tx.room.update({
-          where: { id: roomId },
-          data: { imageUrl: publicUrl },
-        });
-
-        await appendAuditLog(
-          tx,
-          "ROOM_UPDATED",
-          adminEmail,
-          `Admin(${adminId}) updated image for Room(${roomId}) "${saved.name}"`
-        );
-
-        if (
-          existing.imageUrl &&
-          existing.imageUrl.startsWith("/uploads/rooms/")
-        ) {
-          const oldName = path.basename(existing.imageUrl);
-          const oldPath = path.resolve(UPLOAD_DIR, oldName);
-          if (oldPath.startsWith(UPLOAD_DIR + path.sep) && fs.existsSync(oldPath)) {
-            fs.unlinkSync(oldPath);
-          }
-        }
-
-        return saved;
-      });
-
-      res.json({ room: updated, imageUrl: publicUrl });
-    } catch (err) {
-      if (err instanceof RoomRuleError) {
-        res.status(err.status).json({ message: err.message });
-        return;
-      }
-      console.error("Upload room image error:", err);
-      res.status(500).json({ message: "Failed to upload room image" });
-    }
-  }
-);
 
 export default router;

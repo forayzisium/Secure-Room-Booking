@@ -21,7 +21,6 @@ import {
   Building2,
   Users,
   MapPin,
-  Upload,
   ChevronDown,
 } from "lucide-react";
 import AuthGuard from "@/components/AuthGuard";
@@ -30,7 +29,6 @@ import { getStoredToken } from "@/lib/auth";
 import { AuditLog, BookingStatus, RoomStatus, RoomType, User } from "@/lib/types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-const SERVER_ORIGIN = API_BASE.replace(/\/api\/?$/, "");
 const PRESET_FACILITIES = [
   "AC",
   "Projector",
@@ -51,7 +49,6 @@ interface AdminRoom {
   status: RoomStatus;
   isArchived: boolean;
   facilities: string[];
-  imageUrl: string | null;
   activeBookingCount: number;
   totalBookingCount: number;
 }
@@ -107,8 +104,6 @@ function AdminContent({ user }: { user: User }) {
   const [roomStatus, setRoomStatus] = useState<RoomStatus>("AVAILABLE");
   const [roomFacilities, setRoomFacilities] = useState<string[]>([]);
   const [customFacility, setCustomFacility] = useState("");
-  const [roomImageUrl, setRoomImageUrl] = useState("");
-  const [roomImageFile, setRoomImageFile] = useState<File | null>(null);
   const [roomModalError, setRoomModalError] = useState("");
   const [savingRoom, setSavingRoom] = useState(false);
 
@@ -512,8 +507,6 @@ function AdminContent({ user }: { user: User }) {
                   setRoomStatus("AVAILABLE");
                   setRoomFacilities(["AC", "Projector", "Wi-Fi"]);
                   setCustomFacility("");
-                  setRoomImageUrl("");
-                  setRoomImageFile(null);
                   setRoomModalError("");
                   setRoomModalOpen(true);
                 }}
@@ -527,29 +520,15 @@ function AdminContent({ user }: { user: User }) {
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {rooms
                 .filter((r) => (showArchived ? true : !r.isArchived))
-                .map((room) => {
-                  const imgSrc = room.imageUrl
-                    ? room.imageUrl.startsWith("/uploads/")
-                      ? `${SERVER_ORIGIN}${room.imageUrl}`
-                      : room.imageUrl
-                    : null;
-
-                  return (
-                    <div
-                      key={room.id}
-                      className={`rounded-2xl bg-[#FFFFFF] border p-5 shadow-sm flex flex-col justify-between gap-4 ${
-                        room.isArchived ? "border-[#E4DBD0] opacity-75" : "border-[#E4DBD0]"
-                      }`}
-                    >
-                      <div className="space-y-3">
-                        {imgSrc && (
-                          <img
-                            src={imgSrc}
-                            alt={room.name}
-                            className="w-full h-36 object-cover rounded-xl border border-[#E4DBD0]"
-                          />
-                        )}
-                        <div className="flex items-start justify-between gap-2">
+                .map((room) => (
+                  <div
+                    key={room.id}
+                    className={`rounded-2xl bg-[#FFFFFF] border p-5 shadow-sm flex flex-col justify-between gap-4 ${
+                      room.isArchived ? "border-[#E4DBD0] opacity-75" : "border-[#E4DBD0]"
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#74665C]">
                               {room.type}
@@ -619,8 +598,6 @@ function AdminContent({ user }: { user: User }) {
                             setRoomStatus(room.status);
                             setRoomFacilities(room.facilities || []);
                             setCustomFacility("");
-                            setRoomImageUrl(room.imageUrl || "");
-                            setRoomImageFile(null);
                             setRoomModalError("");
                             setRoomModalOpen(true);
                           }}
@@ -690,8 +667,7 @@ function AdminContent({ user }: { user: User }) {
                         )}
                       </div>
                     </div>
-                  );
-                })}
+                ))}
             </div>
           </div>
         ) : (
@@ -850,7 +826,6 @@ function AdminContent({ user }: { user: User }) {
                     capacity: Number(roomCapacity),
                     status: roomStatus,
                     facilities: roomFacilities,
-                    imageUrl: roomImageUrl.trim() || null,
                   };
                   const url = editingRoom
                     ? `${API_BASE}/admin/rooms/${editingRoom.id}`
@@ -867,21 +842,6 @@ function AdminContent({ user }: { user: User }) {
                   });
                   const data = await res.json().catch(() => ({}));
                   if (!res.ok) throw new Error(data.message || "Failed to save room");
-
-                  const savedId = data.room?.id || editingRoom?.id;
-                  if (roomImageFile && savedId) {
-                    const fd = new FormData();
-                    fd.append("image", roomImageFile);
-                    const imgRes = await fetch(`${API_BASE}/admin/rooms/${savedId}/image`, {
-                      method: "POST",
-                      headers: { Authorization: `Bearer ${token}` },
-                      body: fd,
-                    });
-                    const imgData = await imgRes.json().catch(() => ({}));
-                    if (!imgRes.ok) {
-                      throw new Error(imgData.message || "Room saved, but image upload failed");
-                    }
-                  }
 
                   setToast(editingRoom ? `Updated ${roomName}` : `Added ${roomName}`);
                   setRoomModalOpen(false);
@@ -1036,38 +996,6 @@ function AdminContent({ user }: { user: User }) {
                   >
                     Add
                   </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#30251F] mb-1">
-                    Image URL (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={roomImageUrl}
-                    onChange={(e) => setRoomImageUrl(e.target.value)}
-                    placeholder="https://... or /uploads/rooms/..."
-                    className="w-full h-10 px-3 rounded-xl border border-[#E4DBD0] text-xs text-[#30251F]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#30251F] mb-1">
-                    Upload Image (JPEG/PNG/WebP, 2MB)
-                  </label>
-                  <label className="h-10 px-3 rounded-xl border border-[#E4DBD0] bg-[#F5F2EC] text-xs text-[#30251F] flex items-center gap-2 cursor-pointer truncate">
-                    <Upload className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {roomImageFile ? roomImageFile.name : "Choose file..."}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      className="hidden"
-                      onChange={(e) => setRoomImageFile(e.target.files?.[0] || null)}
-                    />
-                  </label>
                 </div>
               </div>
 

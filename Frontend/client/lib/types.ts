@@ -65,7 +65,6 @@ export interface Room {
   status?: RoomStatus;
   isArchived?: boolean;
   facilities?: string[];
-  imageUrl?: string | null;
 }
 
 export type BookingStatus =

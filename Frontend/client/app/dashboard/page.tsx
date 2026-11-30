@@ -23,7 +23,6 @@ import { getTodayDate } from "@/lib/store";
 import { RoomType, User } from "@/lib/types";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
-const SERVER_ORIGIN = API_BASE.replace(/\/api\/?$/, "");
 
 type FilterType = "ALL" | RoomType;
 const FILTERS: FilterType[] = ["ALL", "CLASSROOM", "LAB", "SEMINAR"];
@@ -45,7 +44,6 @@ interface ApiRoom {
   building: string;
   status?: "AVAILABLE" | "UNAVAILABLE" | "MAINTENANCE";
   facilities?: string[];
-  imageUrl?: string | null;
   bookings: RoomSlot[];
   isBusy: boolean;
 }
@@ -643,17 +641,6 @@ function DashboardContent({ user }: { user: User }) {
                   className="min-w-0 rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] shadow-sm p-5 sm:p-6 flex flex-col justify-between hover:border-[#74665C]/50 transition"
                 >
                   <div>
-                    {room.imageUrl && (
-                      <img
-                        src={
-                          room.imageUrl.startsWith("/uploads/")
-                            ? `${SERVER_ORIGIN}${room.imageUrl}`
-                            : room.imageUrl
-                        }
-                        alt={room.name}
-                        className="w-full h-36 object-cover rounded-xl border border-[#E4DBD0] mb-4"
-                      />
-                    )}
                     <div className="flex items-start justify-between gap-3 mb-3">
                       <h2 className="text-lg font-semibold tracking-tight text-[#30251F] leading-snug break-words">
                         {room.name}
