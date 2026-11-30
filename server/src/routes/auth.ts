@@ -5,13 +5,10 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma";
 import {
-  EmailRecipientBlockedError,
   getMailerConfigError,
-  isMailerConfigured,
   isRecipientAllowedByMailer,
   sendPasswordChangedNotification,
   sendPasswordResetEmail,
-  sendVerificationEmail,
 } from "../lib/mailer";
 import { validatePasswordPolicy } from "../lib/passwordPolicy";
 import { validateRegistrationPayload } from "../lib/registrationValidation";
@@ -125,7 +122,7 @@ router.post(
 
       const hashedPassword = await bcrypt.hash(data.password, 10);
 
-      // Force standard STUDENT role and PENDING_VERIFICATION status regardless of category
+      // Force standard STUDENT role and ACTIVE status regardless of category
       const user = await prisma.$transaction(async (tx) => {
         const createdUser = await tx.user.create({
           data: {
@@ -135,8 +132,9 @@ router.post(
             password: hashedPassword,
             role: "STUDENT",
             accountCategory: data.accountCategory,
-            accountStatus: "PENDING_VERIFICATION",
-            emailVerified: false,
+            accountStatus: "ACTIVE",
+            emailVerified: true,
+            emailVerifiedAt: new Date(),
           },
           select: {
             id: true,
@@ -146,6 +144,7 @@ router.post(
             accountCategory: true,
             accountStatus: true,
             emailVerified: true,
+            tokenVersion: true,
           },
         });
 
@@ -213,70 +212,25 @@ router.post(
         return createdUser;
       });
 
-      const rawVerifyToken = crypto.randomBytes(32).toString("hex");
-      await prisma.emailVerificationToken.create({
-        data: {
-          userId: user.id,
-          tokenHash: hashToken(rawVerifyToken),
-          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-        },
+      const token = signToken({
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        tokenVersion: user.tokenVersion,
       });
-
-      let emailSent = false;
-      let emailStatus: "sent" | "blocked" | "unconfigured" | "failed" = "unconfigured";
-      let emailNotice =
-        "Account registered, but verification email was not sent because Resend email delivery is not configured.";
-
-      const recipientCheck = isRecipientAllowedByMailer(user.email);
-      console.info("Mailer recipient check:", {
-        endpoint: "register",
-        restrictedMode: recipientCheck.restrictedMode,
-        hasTestRecipient: recipientCheck.hasTestRecipient,
-        exactMatch: recipientCheck.exactMatch,
-        allowed: recipientCheck.allowed,
-        recipientLength: recipientCheck.recipientLength,
-        testRecipientLength: recipientCheck.testRecipientLength,
-      });
-      if (!isMailerConfigured()) {
-        const mailerError = getMailerConfigError();
-        console.error("Verification email skipped:", mailerError);
-        emailStatus = "unconfigured";
-        emailNotice =
-          "Account registered, but verification email was not sent because Resend email delivery is not configured on the server.";
-      } else if (!recipientCheck.allowed) {
-        console.warn("Verification email blocked by Resend temporary testing restriction.");
-        emailStatus = "blocked";
-        emailNotice =
-          recipientCheck.reason ||
-          "Account registered, but verification email delivery was blocked in temporary Resend testing mode.";
-      } else {
-        try {
-          await sendVerificationEmail(user.email, rawVerifyToken);
-          emailSent = true;
-          emailStatus = "sent";
-          emailNotice =
-            "Account registered and verification email sent via Resend. Please verify your email and wait for approval.";
-        } catch (mailErr) {
-          if (mailErr instanceof EmailRecipientBlockedError) {
-            emailStatus = "blocked";
-            emailNotice = mailErr.message;
-          } else {
-            emailStatus = "failed";
-            emailNotice =
-              "Account registered, but verification email delivery failed. Please use Resend Verification to try again.";
-          }
-          console.error(
-            "Verification email send failed:",
-            mailErr instanceof Error ? mailErr.message : mailErr
-          );
-        }
-      }
 
       res.status(201).json({
-        user,
-        emailSent,
-        emailStatus,
-        message: emailNotice,
+        token,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          accountCategory: user.accountCategory,
+          accountStatus: user.accountStatus,
+          emailVerified: user.emailVerified,
+        },
+        message: "Account registered successfully.",
       });
     } catch (err) {
       console.error("Register error:", err);
@@ -315,26 +269,10 @@ router.post(
         return;
       }
 
-      if (!user.emailVerified) {
-        res.status(403).json({
-          message: "Please verify your email before signing in.",
-          code: "EMAIL_NOT_VERIFIED",
-        });
-        return;
-      }
-
       if (user.accountStatus === "SUSPENDED") {
         res.status(403).json({
           message: "Your account has been suspended. Please contact an administrator.",
           code: "ACCOUNT_SUSPENDED",
-        });
-        return;
-      }
-
-      if (user.accountStatus !== "ACTIVE") {
-        res.status(403).json({
-          message: "Your account is pending verification and approval.",
-          code: "ACCOUNT_PENDING",
         });
         return;
       }
@@ -361,221 +299,6 @@ router.post(
     } catch (err) {
       console.error("Login error:", err);
       res.status(500).json({ message: "Failed to sign in" });
-    }
-  }
-);
-
-router.post(
-  "/resend-verification",
-  resetIpLimiter,
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const { email } = req.body as { email?: string };
-      const normalizedEmail = email?.trim().toLowerCase() || "";
-
-      if (
-        !normalizedEmail ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
-      ) {
-        res.status(400).json({ message: "Please provide a valid email address." });
-        return;
-      }
-
-      if (!resetAccountLimiter.consume(`verify:${normalizedEmail}`)) {
-        await prisma.securityAuditLog.create({
-          data: {
-            action: "VERIFICATION_RESEND_RATE_LIMITED",
-            userEmail: normalizedEmail,
-            details: "Exceeded per-account verification email resend limit",
-          },
-        });
-        res.status(429).json({
-          message:
-            "Too many verification requests. Please wait 15 minutes before trying again.",
-        });
-        return;
-      }
-
-      const mailerError = getMailerConfigError();
-      if (mailerError) {
-        res.status(503).json({
-          emailSent: false,
-          emailStatus: "unconfigured",
-          message: mailerError,
-        });
-        return;
-      }
-
-      const recipientCheck = isRecipientAllowedByMailer(normalizedEmail);
-      console.info("Mailer recipient check:", {
-        endpoint: "resend-verification",
-        restrictedMode: recipientCheck.restrictedMode,
-        hasTestRecipient: recipientCheck.hasTestRecipient,
-        exactMatch: recipientCheck.exactMatch,
-        allowed: recipientCheck.allowed,
-        recipientLength: recipientCheck.recipientLength,
-        testRecipientLength: recipientCheck.testRecipientLength,
-      });
-      if (!recipientCheck.allowed) {
-        res.status(403).json({
-          emailSent: false,
-          emailStatus: "blocked",
-          message:
-            recipientCheck.reason ||
-            "Email delivery blocked in temporary Resend testing mode.",
-        });
-        return;
-      }
-
-      const user = await prisma.user.findUnique({
-        where: { email: normalizedEmail },
-        select: {
-          id: true,
-          email: true,
-          emailVerified: true,
-          accountStatus: true,
-        },
-      });
-
-      let emailSent = false;
-      if (user && !user.emailVerified && user.accountStatus !== "SUSPENDED") {
-        const rawToken = crypto.randomBytes(32).toString("hex");
-        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-        await prisma.$transaction(async (tx) => {
-          await tx.emailVerificationToken.updateMany({
-            where: { userId: user.id, usedAt: null },
-            data: { usedAt: new Date() },
-          });
-
-          await tx.emailVerificationToken.create({
-            data: {
-              userId: user.id,
-              tokenHash: hashToken(rawToken),
-              expiresAt,
-            },
-          });
-
-          await tx.securityAuditLog.create({
-            data: {
-              action: "VERIFICATION_EMAIL_RESENT",
-              userEmail: user.email,
-              details: "Issued new single-use email verification token",
-            },
-          });
-        });
-
-        try {
-          await sendVerificationEmail(user.email, rawToken);
-          emailSent = true;
-        } catch (mailErr) {
-          if (mailErr instanceof EmailRecipientBlockedError) {
-            res.status(403).json({
-              emailSent: false,
-              emailStatus: "blocked",
-              message: mailErr.message,
-            });
-            return;
-          }
-          console.error(
-            "Resend verification email delivery failed:",
-            mailErr instanceof Error ? mailErr.message : mailErr
-          );
-          res.status(503).json({
-            emailSent: false,
-            emailStatus: "failed",
-            message:
-              "Unable to deliver verification email via Resend right now. Please verify RESEND_API_KEY and Resend settings.",
-          });
-          return;
-        }
-      }
-
-      res.json({
-        emailSent,
-        emailStatus: emailSent ? "sent" : "skipped",
-        message: emailSent
-          ? "Verification email sent via Resend. Please check your inbox."
-          : "If an eligible unverified account exists for this email, a verification link has been sent.",
-      });
-    } catch (err) {
-      console.error("Resend verification error:", err);
-      res.status(500).json({ message: "Failed to resend verification email" });
-    }
-  }
-);
-
-router.post(
-  "/verify-email",
-  authIpLimiter,
-  async (req: Request, res: Response): Promise<void> => {
-    try {
-      const { token } = req.body as { token?: string };
-      if (!token || !token.trim()) {
-        res.status(400).json({ message: "Verification token is required." });
-        return;
-      }
-
-      const tokenHash = hashToken(token.trim());
-      const record = await prisma.emailVerificationToken.findUnique({
-        where: { tokenHash },
-        include: {
-          user: {
-            select: { id: true, email: true, emailVerified: true, accountStatus: true },
-          },
-        },
-      });
-
-      if (!record || record.usedAt !== null || record.expiresAt <= new Date()) {
-        res.status(400).json({
-          message: "Verification link is invalid or has expired.",
-        });
-        return;
-      }
-
-      await prisma.$transaction(async (tx) => {
-        const consumed = await tx.emailVerificationToken.updateMany({
-          where: { id: record.id, usedAt: null },
-          data: { usedAt: new Date() },
-        });
-
-        if (consumed.count === 0) {
-          throw new ResetTokenError(
-            400,
-            "Verification link has already been used."
-          );
-        }
-
-        await tx.user.update({
-          where: { id: record.userId },
-          data: {
-            emailVerified: true,
-            emailVerifiedAt: new Date(),
-            ...(record.user.accountStatus === "PENDING_VERIFICATION"
-              ? { accountStatus: "ACTIVE" }
-              : {}),
-          },
-        });
-
-        await tx.securityAuditLog.create({
-          data: {
-            action: "EMAIL_VERIFIED",
-            userEmail: record.user.email,
-            details: "Email verified via single-use token",
-          },
-        });
-      });
-
-      res.json({
-        message: "Your email has been verified. You can now sign in.",
-      });
-    } catch (err) {
-      if (err instanceof ResetTokenError) {
-        res.status(err.status).json({ message: err.message });
-        return;
-      }
-      console.error("Verify email error:", err);
-      res.status(500).json({ message: "Failed to verify email" });
     }
   }
 );
@@ -623,7 +346,7 @@ router.post(
 
       const recipientCheck = isRecipientAllowedByMailer(normalizedEmail);
       console.info("Mailer recipient check:", {
-        endpoint: "resend-verification",
+        endpoint: "forgot-password",
         restrictedMode: recipientCheck.restrictedMode,
         hasTestRecipient: recipientCheck.hasTestRecipient,
         exactMatch: recipientCheck.exactMatch,
@@ -644,10 +367,10 @@ router.post(
 
       const user = await prisma.user.findUnique({
         where: { email: normalizedEmail },
-        select: { id: true, email: true, emailVerified: true },
+        select: { id: true, email: true, accountStatus: true },
       });
 
-      if (!user || !user.emailVerified) {
+      if (!user || user.accountStatus === "SUSPENDED") {
         res.json({ success: true, message: GENERIC_RESET_MESSAGE });
         return;
       }
@@ -736,7 +459,7 @@ router.post(
           where: { tokenHash },
           include: {
             user: {
-              select: { id: true, email: true, emailVerified: true },
+              select: { id: true, email: true, accountStatus: true },
             },
           },
         });
@@ -762,10 +485,10 @@ router.post(
           );
         }
 
-        if (!record.user.emailVerified) {
+        if (record.user.accountStatus === "SUSPENDED") {
           throw new ResetTokenError(
             403,
-            "Account is not eligible for password recovery."
+            "Account is suspended and not eligible for password recovery."
           );
         }
 

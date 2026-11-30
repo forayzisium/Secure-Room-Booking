@@ -95,13 +95,6 @@ export function logoutUser(): void {
 }
 
 export function getPostAuthRoute(user: User): string {
-  if (user.emailVerified === false) return "/verify-email";
-  if (
-    user.accountStatus === "PENDING_VERIFICATION" ||
-    user.status === "PENDING"
-  ) {
-    return "/pending-approval";
-  }
   if (user.role === "ADMIN") return "/admin";
   if (user.role === "STUDENT") return "/dashboard";
   return "/login";
@@ -147,7 +140,7 @@ export async function loginUser(
 
 export async function registerAccount(
   payload: RegisterPayload,
-): Promise<{ user: User; token?: string; requiresVerification?: boolean }> {
+): Promise<{ user: User; token?: string }> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/auth/register`, {
@@ -167,14 +160,13 @@ export async function registerAccount(
     throw new Error("Invalid registration response from server");
   }
 
-  if (token && user.emailVerified !== false && user.status !== "PENDING") {
+  if (token) {
     saveAuthSession(token, user, true);
   }
 
   return {
     user,
     token: token || undefined,
-    requiresVerification: user.emailVerified === false,
   };
 }
 
@@ -201,50 +193,6 @@ export async function requestPasswordReset(email: string): Promise<string> {
     data.message ||
     "If an account exists for that email address, reset instructions have been sent."
   );
-}
-
-export async function resendVerificationEmail(email: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/auth/resend-verification`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
-  } catch {
-    throw new Error(`Unable to reach authentication server at ${API_BASE}`);
-  }
-
-  if (res.status === 404) {
-    throw new Error(
-      "Email verification endpoint (/api/auth/resend-verification) is not yet enabled on the server.",
-    );
-  }
-
-  const data = await parseApiResponse(res);
-  return data.message || "Verification email sent.";
-}
-
-export async function verifyEmailToken(token: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}/auth/verify-email`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token }),
-    });
-  } catch {
-    throw new Error(`Unable to reach authentication server at ${API_BASE}`);
-  }
-
-  if (res.status === 404) {
-    throw new Error(
-      "Email verification endpoint (/api/auth/verify-email) is not yet enabled on the server.",
-    );
-  }
-
-  const data = await parseApiResponse(res);
-  return data.message || "Your email has been verified.";
 }
 
 export async function resetPasswordWithToken(

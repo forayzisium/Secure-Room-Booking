@@ -240,21 +240,6 @@ export default function RegisterPage() {
       const payload = buildCategoryPayload();
       const result = await registerAccount(payload);
 
-      if (result.requiresVerification) {
-        router.push(
-          `/verify-email?email=${encodeURIComponent(result.user.email)}`
-        );
-        return;
-      }
-
-      if (
-        result.user.accountStatus === "PENDING_VERIFICATION" ||
-        result.user.status === "PENDING"
-      ) {
-        router.push("/pending-approval");
-        return;
-      }
-
       if (result.token) {
         router.push(getPostAuthRoute(result.user));
         return;

@@ -324,50 +324,6 @@ export async function sendPasswordChangedNotification(
   });
 }
 
-export async function sendVerificationEmail(
-  toEmail: string,
-  rawToken: string
-): Promise<void> {
-  const cfg = getResendConfig();
-  const verifyUrl = `${cfg.frontendUrl}/verify-email?token=${encodeURIComponent(
-    rawToken
-  )}&email=${encodeURIComponent(toEmail)}`;
-
-  await sendEmailViaResend({
-    toEmail,
-    subject: "Verify Your Boshen Email",
-    text: [
-      "Hello,",
-      "",
-      "Please verify your email address to activate your Boshen account:",
-      verifyUrl,
-      "",
-      "This link expires in 24 hours and can only be used once.",
-      "",
-      "Regards,",
-      "Boshen Security Team",
-    ].join("\n"),
-    html: `
-      <div style="font-family: Inter, Arial, sans-serif; color: #30251F; background-color: #F5F2EC; padding: 32px 16px;">
-        <div style="max-width: 520px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E4DBD0; border-radius: 16px; padding: 32px;">
-          <h2 style="margin: 0 0 12px; font-size: 20px; color: #30251F;">Verify Your Email</h2>
-          <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #74665C;">
-            Click the button below to verify your email address and activate your Boshen account.
-          </p>
-          <p style="margin: 24px 0;">
-            <a href="${verifyUrl}" style="display: inline-block; background-color: #30251F; color: #FFFFFF; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 24px; border-radius: 10px;">
-              Verify Email
-            </a>
-          </p>
-          <p style="margin: 0; font-size: 13px; line-height: 1.6; color: #74665C;">
-            This link expires in 24 hours and can only be used once.
-          </p>
-        </div>
-      </div>
-    `,
-  });
-}
-
 export async function sendBookingStatusNotification(params: {
   toEmail: string;
   roomName: string;

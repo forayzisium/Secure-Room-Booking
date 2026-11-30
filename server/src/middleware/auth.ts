@@ -68,9 +68,9 @@ export async function verifyToken(
       return;
     }
 
-    if (!user.emailVerified || user.accountStatus !== "ACTIVE") {
+    if (user.accountStatus === "SUSPENDED") {
       res.status(403).json({
-        message: "Account is not active or email is not verified.",
+        message: "Your account has been suspended. Please contact an administrator.",
       });
       return;
     }
