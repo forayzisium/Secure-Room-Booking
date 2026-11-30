@@ -26,25 +26,76 @@ app.use(
   })
 );
 
-const allowedOrigins = new Set(
-  [
-    process.env.FRONTEND_URL || "http://localhost:3000",
-    ...(process.env.NODE_ENV !== "production"
-      ? ["http://localhost:3000", "http://127.0.0.1:3000"]
-      : []),
-  ].map((o) => o.replace(/\/+$/, ""))
-);
+const PRODUCTION_FRONTEND_ORIGIN = "https://boshen-ashen.vercel.app";
+
+function normalizeOrigin(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^["']|["']$/g, "");
+  if (!cleaned) return null;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function isLocalhostOrigin(origin: string): boolean {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+function buildAllowedOrigins(): Set<string> {
+  const isProd = process.env.NODE_ENV === "production";
+  const configured = (process.env.FRONTEND_URL || "")
+    .split(",")
+    .map(normalizeOrigin)
+    .filter((origin): origin is string => Boolean(origin));
+
+  const origins = new Set<string>();
+  for (const origin of configured) {
+    if (isProd && isLocalhostOrigin(origin)) {
+      continue;
+    }
+    origins.add(origin);
+  }
+
+  if (isProd) {
+    origins.add(PRODUCTION_FRONTEND_ORIGIN);
+  } else {
+    origins.add("http://localhost:3000");
+    origins.add("http://127.0.0.1:3000");
+  }
+
+  return origins;
+}
+
+const allowedOrigins = buildAllowedOrigins();
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ""))) {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      const normalized = normalizeOrigin(origin);
+      if (normalized && allowedOrigins.has(normalized)) {
         callback(null, true);
       } else {
         callback(new Error("Not allowed by CORS"));
       }
     },
     credentials: true,
+    methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    optionsSuccessStatus: 204,
   })
 );
 app.use(express.json({ limit: "16kb" }));
