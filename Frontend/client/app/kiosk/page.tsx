@@ -15,6 +15,7 @@ interface LiveBooking {
   endTime: string;
   purpose: string;
   status: string;
+  checkedIn?: boolean;
 }
 
 interface LiveRoom {
@@ -115,13 +116,16 @@ export default function KioskPage() {
               (b) => toMinutes(b.startTime) > currentMinutes
             );
 
-            const isOccupied = Boolean(activeBooking);
+            const isOccupied = Boolean(activeBooking && activeBooking.checkedIn);
+            const isCheckinPending = Boolean(activeBooking && !activeBooking.checkedIn);
+            const isReserved = Boolean(!activeBooking && nextBooking);
+            const isDark = isOccupied;
 
             return (
               <div
                 key={room.id}
                 className={`min-w-0 rounded-2xl p-6 border shadow-sm transition ${
-                  isOccupied
+                  isDark
                     ? "bg-[#30251F] text-[#FFFFFF] border-[#30251F]"
                     : "bg-[#FFFFFF] text-[#30251F] border-[#E4DBD0]"
                 }`}
@@ -130,7 +134,7 @@ export default function KioskPage() {
                   <div className="min-w-0">
                     <span
                       className={`text-xs font-semibold uppercase tracking-wider ${
-                        isOccupied ? "text-[#E9E2D8]" : "text-[#74665C]"
+                        isDark ? "text-[#E9E2D8]" : "text-[#74665C]"
                       }`}
                     >
                       {room.type}
@@ -148,20 +152,28 @@ export default function KioskPage() {
                           ? "bg-[#74665C] text-white"
                           : isOccupied
                             ? "bg-[#A43D2D] text-white"
-                            : "bg-[#245B3C] text-white"
+                            : isCheckinPending
+                              ? "bg-[#B37A22] text-white"
+                              : isReserved
+                                ? "bg-[#30251F] text-white"
+                                : "bg-[#245B3C] text-white"
                     }`}
                   >
                     {room.status && room.status !== "AVAILABLE"
                       ? room.status
                       : isOccupied
                         ? "OCCUPIED"
-                        : "AVAILABLE"}
+                        : isCheckinPending
+                          ? "CHECK-IN PENDING"
+                          : isReserved
+                            ? "RESERVED"
+                            : "AVAILABLE"}
                   </span>
                 </div>
 
                 <div
                   className={`flex flex-wrap items-center gap-4 text-xs mb-5 ${
-                    isOccupied ? "text-[#E9E2D8]" : "text-[#74665C]"
+                    isDark ? "text-[#E9E2D8]" : "text-[#74665C]"
                   }`}
                 >
                   <span className="flex items-center gap-1.5">

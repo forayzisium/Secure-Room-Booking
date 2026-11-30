@@ -53,6 +53,7 @@ function statusBadgeClass(status: BookingStatus): string {
     case "CANCELLED":
       return "bg-[#A43D2D]/10 text-[#A43D2D]";
     case "EXPIRED":
+    case "NO_SHOW":
       return "bg-[#74665C]/15 text-[#74665C]";
   }
 }
@@ -214,7 +215,7 @@ function MyBookingsContent({ user }: { user: User }) {
         {!focusCheckin && (
           <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <div className="flex flex-wrap gap-1.5">
-              {(["ALL", "PENDING", "APPROVED", "REJECTED", "CANCELLED", "EXPIRED"] as const).map(
+              {(["ALL", "PENDING", "APPROVED", "REJECTED", "CANCELLED", "EXPIRED", "NO_SHOW"] as const).map(
                 (st) => (
                   <button
                     key={st}
@@ -293,13 +294,19 @@ function MyBookingsContent({ user }: { user: User }) {
                             booking.status
                           )}`}
                         >
-                          {booking.status}
+                          {booking.status === "NO_SHOW" ? "No-Show" : booking.status}
                         </span>
-                        {isCheckedIn && (
+                        {isCheckedIn ? (
                           <span className="px-3 py-0.5 rounded-full text-xs font-semibold bg-[#245B3C] text-white flex items-center gap-1">
                             <ShieldCheck className="w-3.5 h-3.5" />
                             Checked In
                           </span>
+                        ) : (
+                          booking.status === "APPROVED" && (
+                            <span className="px-3 py-0.5 rounded-full text-xs font-semibold bg-[#B37A22]/15 text-[#B37A22]">
+                              Check-in Pending
+                            </span>
+                          )
                         )}
                       </div>
 
@@ -324,6 +331,11 @@ function MyBookingsContent({ user }: { user: User }) {
                           <Clock className="w-3.5 h-3.5 text-[#30251F]" />
                           {booking.startTime} – {booking.endTime}
                         </span>
+                        {booking.status === "APPROVED" && !isCheckedIn && (
+                          <span className="text-[#B37A22] font-medium">
+                            • Check-in within 10 min of {booking.startTime}
+                          </span>
+                        )}
                         {booking.participantCount && (
                           <span>• {booking.participantCount} pax</span>
                         )}

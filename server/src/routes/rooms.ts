@@ -38,6 +38,7 @@ router.get("/live", async (req: Request, res: Response): Promise<void> => {
             startAt: true,
             endAt: true,
             status: true,
+            checkedIn: true,
             purpose: true,
           },
         },

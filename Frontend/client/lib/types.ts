@@ -73,7 +73,8 @@ export type BookingStatus =
   | "APPROVED"
   | "REJECTED"
   | "CANCELLED"
-  | "EXPIRED";
+  | "EXPIRED"
+  | "NO_SHOW";
 
 export interface Booking {
   id: string;

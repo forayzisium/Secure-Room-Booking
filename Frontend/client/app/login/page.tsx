@@ -12,7 +12,6 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -33,7 +32,7 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      const user = await loginUser(trimmedEmail, password, rememberMe);
+      const user = await loginUser(trimmedEmail, password, true);
       router.push(getPostAuthRoute(user));
     } catch (err) {
       setError(
@@ -120,25 +119,6 @@ export default function LoginPage() {
               )}
             </button>
           </div>
-        </div>
-
-        <div className="flex items-center justify-between pt-1">
-          <label className="inline-flex items-center gap-2 text-xs text-[#74665C] cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={rememberMe}
-              onChange={(e) => setRememberMe(e.target.checked)}
-              className="w-4 h-4 rounded border-[#E4DBD0] accent-[#30251F] cursor-pointer"
-            />
-            <span>Remember me</span>
-          </label>
-
-          <Link
-            href="/forgot-password"
-            className="text-xs font-semibold text-[#30251F] hover:underline focus:outline-none focus:ring-2 focus:ring-[#30251F]/20 rounded"
-          >
-            Forgot password?
-          </Link>
         </div>
 
         <button

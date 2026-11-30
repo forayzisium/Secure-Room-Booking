@@ -4,6 +4,7 @@ import type { BookingStatus } from "@prisma/client";
 import { appendAuditLog, appendBookingAuditLog } from "../lib/audit";
 import {
   BLOCKING_STATUSES,
+  CHECKIN_GRACE_PERIOD_MS,
   canTransitionBookingStatus,
   expireStaleBookings,
 } from "../lib/bookingState";
@@ -568,9 +569,11 @@ router.post("/:id/checkin", verifyToken, async (req: Request, res: Response): Pr
           status: BookingStatus;
           checkedIn: number | boolean;
           checkInOtp: string | null;
+          startAt: Date;
+          endAt: Date;
         }>
       >`
-        SELECT id, userId, status, checkedIn, checkInOtp
+        SELECT id, userId, status, checkedIn, checkInOtp, startAt, endAt
         FROM Booking WHERE id = ${bookingId} FOR UPDATE
       `;
 
@@ -587,6 +590,23 @@ router.post("/:id/checkin", verifyToken, async (req: Request, res: Response): Pr
       if (Boolean(existing.checkedIn)) {
         throw new BookingRuleError(400, "Booking is already checked in");
       }
+
+      const nowMs = Date.now();
+      const startMs = new Date(existing.startAt).getTime();
+      const deadlineMs = startMs + CHECKIN_GRACE_PERIOD_MS;
+      if (nowMs < startMs) {
+        throw new BookingRuleError(
+          400,
+          "Check-in opens at the scheduled booking start time."
+        );
+      }
+      if (nowMs >= deadlineMs) {
+        throw new BookingRuleError(
+          400,
+          "Check-in grace period (10 minutes) has expired."
+        );
+      }
+
       if (existing.checkInOtp !== code.trim()) {
         throw new BookingRuleError(400, "Invalid 6-digit check-in code");
       }

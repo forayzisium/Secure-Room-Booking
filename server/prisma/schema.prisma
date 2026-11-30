@@ -49,6 +49,7 @@ enum BookingStatus {
   REJECTED
   CANCELLED
   EXPIRED
+  NO_SHOW
 }
 
 model User {
