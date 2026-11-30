@@ -2,6 +2,16 @@ import { Resend } from "resend";
 
 const DEFAULT_TEST_SENDER = "Boshen <onboarding@resend.dev>";
 const PRODUCTION_FRONTEND_ORIGIN = "https://boshen-ashen.vercel.app";
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export class EmailRecipientBlockedError extends Error {
+  constructor(
+    message = "Email delivery blocked in temporary Resend testing mode: only the verified Resend test recipient can receive emails while using onboarding@resend.dev."
+  ) {
+    super(message);
+    this.name = "EmailRecipientBlockedError";
+  }
+}
 
 interface ResendConfig {
   apiKey: string;
@@ -60,8 +70,8 @@ function validateResendConfig(): { config: ResendConfig | null; error: string | 
   const testRecipient = stripWrappingQuotes(
     process.env.RESEND_TEST_RECIPIENT_EMAIL
   ).toLowerCase();
-  const isProd = process.env.NODE_ENV === "production";
   const usesSandboxSender = fromEmail.toLowerCase().includes("onboarding@resend.dev");
+  const restrictToTestRecipient = testMode || usesSandboxSender;
 
   if (!apiKey) {
     return {
@@ -70,27 +80,19 @@ function validateResendConfig(): { config: ResendConfig | null; error: string | 
     };
   }
 
-  if (isProd && testMode) {
+  if (restrictToTestRecipient && !testRecipient) {
     return {
       config: null,
       error:
-        "Resend temporary testing mode (RESEND_TEST_MODE=true) is not allowed in production. Set RESEND_TEST_MODE=false and configure a verified RESEND_FROM_EMAIL.",
+        "RESEND_TEST_RECIPIENT_EMAIL is required when using Resend temporary testing mode (onboarding@resend.dev).",
     };
   }
 
-  if (isProd && (!rawFromEmail || usesSandboxSender)) {
+  if (restrictToTestRecipient && !EMAIL_RE.test(testRecipient)) {
     return {
       config: null,
       error:
-        "Resend email delivery in production requires a verified RESEND_FROM_EMAIL sender domain (cannot be empty or onboarding@resend.dev).",
-    };
-  }
-
-  if ((testMode || usesSandboxSender) && !testRecipient) {
-    return {
-      config: null,
-      error:
-        "RESEND_TEST_RECIPIENT_EMAIL is required when using Resend temporary testing mode.",
+        "RESEND_TEST_RECIPIENT_EMAIL must be a valid email address when using Resend temporary testing mode.",
     };
   }
 
@@ -99,7 +101,7 @@ function validateResendConfig(): { config: ResendConfig | null; error: string | 
       apiKey,
       from: fromEmail,
       frontendUrl,
-      restrictToTestRecipient: testMode || usesSandboxSender,
+      restrictToTestRecipient,
       testRecipient,
     },
     error: null,
@@ -120,6 +122,36 @@ export function getMailerConfigError(): string | null {
 
 export function isMailerConfigured(): boolean {
   return validateResendConfig().error === null;
+}
+
+export function isRecipientAllowedByMailer(toEmail: string): {
+  allowed: boolean;
+  restrictedMode: boolean;
+  reason?: string;
+} {
+  const { config, error } = validateResendConfig();
+  if (!config) {
+    return {
+      allowed: false,
+      restrictedMode: false,
+      reason: error || "Resend email delivery is not configured.",
+    };
+  }
+
+  const normalizedTarget = toEmail.trim().toLowerCase();
+  if (config.restrictToTestRecipient && normalizedTarget !== config.testRecipient) {
+    return {
+      allowed: false,
+      restrictedMode: true,
+      reason:
+        "Email delivery blocked in temporary Resend testing mode: onboarding@resend.dev only delivers to the configured Resend test recipient.",
+    };
+  }
+
+  return {
+    allowed: true,
+    restrictedMode: config.restrictToTestRecipient,
+  };
 }
 
 export async function verifyResendConnection(): Promise<{
@@ -155,7 +187,7 @@ export async function verifyResendConnection(): Promise<{
       configured: true,
       connected: true,
       message: cfg.restrictToTestRecipient
-        ? "Resend configured (development testing mode: restricted to authorized test recipient)"
+        ? "Resend configured (temporary testing mode: onboarding@resend.dev restricted to RESEND_TEST_RECIPIENT_EMAIL)"
         : "Resend configured and ready",
     };
   } catch (err) {
@@ -179,9 +211,7 @@ async function sendEmailViaResend(params: {
   const normalizedTarget = params.toEmail.trim().toLowerCase();
 
   if (cfg.restrictToTestRecipient && normalizedTarget !== cfg.testRecipient) {
-    throw new Error(
-      "Resend temporary testing mode only allows sending to the configured RESEND_TEST_RECIPIENT_EMAIL."
-    );
+    throw new EmailRecipientBlockedError();
   }
 
   const resend = new Resend(cfg.apiKey);

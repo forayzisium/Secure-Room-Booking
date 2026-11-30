@@ -5,8 +5,10 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma";
 import {
+  EmailRecipientBlockedError,
   getMailerConfigError,
   isMailerConfigured,
+  isRecipientAllowedByMailer,
   sendPasswordChangedNotification,
   sendPasswordResetEmail,
   sendVerificationEmail,
@@ -221,24 +223,51 @@ router.post(
       });
 
       let emailSent = false;
-      const mailerError = getMailerConfigError();
-      if (!mailerError) {
+      let emailStatus: "sent" | "blocked" | "unconfigured" | "failed" = "unconfigured";
+      let emailNotice =
+        "Account registered, but verification email was not sent because Resend email delivery is not configured.";
+
+      const recipientCheck = isRecipientAllowedByMailer(user.email);
+      if (!isMailerConfigured()) {
+        const mailerError = getMailerConfigError();
+        console.error("Verification email skipped:", mailerError);
+        emailStatus = "unconfigured";
+        emailNotice =
+          "Account registered, but verification email was not sent because Resend email delivery is not configured on the server.";
+      } else if (!recipientCheck.allowed) {
+        console.warn("Verification email blocked by Resend temporary testing restriction.");
+        emailStatus = "blocked";
+        emailNotice =
+          recipientCheck.reason ||
+          "Account registered, but verification email delivery was blocked in temporary Resend testing mode.";
+      } else {
         try {
           await sendVerificationEmail(user.email, rawVerifyToken);
           emailSent = true;
+          emailStatus = "sent";
+          emailNotice =
+            "Account registered and verification email sent via Resend. Please verify your email and wait for approval.";
         } catch (mailErr) {
-          console.error("Verification email send failed:", mailErr);
+          if (mailErr instanceof EmailRecipientBlockedError) {
+            emailStatus = "blocked";
+            emailNotice = mailErr.message;
+          } else {
+            emailStatus = "failed";
+            emailNotice =
+              "Account registered, but verification email delivery failed. Please use Resend Verification to try again.";
+          }
+          console.error(
+            "Verification email send failed:",
+            mailErr instanceof Error ? mailErr.message : mailErr
+          );
         }
-      } else {
-        console.error("Verification email skipped:", mailerError);
       }
 
       res.status(201).json({
         user,
         emailSent,
-        message: emailSent
-          ? "Account registered and pending email & identity verification."
-          : "Account registered, but the verification email could not be delivered right now. Please use Resend Verification once email delivery is configured.",
+        emailStatus,
+        message: emailNotice,
       });
     } catch (err) {
       console.error("Register error:", err);
@@ -360,7 +389,23 @@ router.post(
 
       const mailerError = getMailerConfigError();
       if (mailerError) {
-        res.status(503).json({ message: mailerError });
+        res.status(503).json({
+          emailSent: false,
+          emailStatus: "unconfigured",
+          message: mailerError,
+        });
+        return;
+      }
+
+      const recipientCheck = isRecipientAllowedByMailer(normalizedEmail);
+      if (!recipientCheck.allowed) {
+        res.status(403).json({
+          emailSent: false,
+          emailStatus: "blocked",
+          message:
+            recipientCheck.reason ||
+            "Email delivery blocked in temporary Resend testing mode.",
+        });
         return;
       }
 
@@ -374,6 +419,7 @@ router.post(
         },
       });
 
+      let emailSent = false;
       if (user && !user.emailVerified && user.accountStatus !== "SUSPENDED") {
         const rawToken = crypto.randomBytes(32).toString("hex");
         const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -403,19 +449,36 @@ router.post(
 
         try {
           await sendVerificationEmail(user.email, rawToken);
+          emailSent = true;
         } catch (mailErr) {
-          console.error("Resend verification email delivery failed:", mailErr);
+          if (mailErr instanceof EmailRecipientBlockedError) {
+            res.status(403).json({
+              emailSent: false,
+              emailStatus: "blocked",
+              message: mailErr.message,
+            });
+            return;
+          }
+          console.error(
+            "Resend verification email delivery failed:",
+            mailErr instanceof Error ? mailErr.message : mailErr
+          );
           res.status(503).json({
+            emailSent: false,
+            emailStatus: "failed",
             message:
-              "Unable to deliver verification email via Resend right now. Please verify RESEND_API_KEY and RESEND_FROM_EMAIL.",
+              "Unable to deliver verification email via Resend right now. Please verify RESEND_API_KEY and Resend settings.",
           });
           return;
         }
       }
 
       res.json({
-        message:
-          "If an eligible unverified account exists for this email, a verification link has been sent.",
+        emailSent,
+        emailStatus: emailSent ? "sent" : "skipped",
+        message: emailSent
+          ? "Verification email sent via Resend. Please check your inbox."
+          : "If an eligible unverified account exists for this email, a verification link has been sent.",
       });
     } catch (err) {
       console.error("Resend verification error:", err);
@@ -532,7 +595,23 @@ router.post(
 
       const mailerError = getMailerConfigError();
       if (mailerError) {
-        res.status(503).json({ message: mailerError });
+        res.status(503).json({
+          emailSent: false,
+          emailStatus: "unconfigured",
+          message: mailerError,
+        });
+        return;
+      }
+
+      const recipientCheck = isRecipientAllowedByMailer(normalizedEmail);
+      if (!recipientCheck.allowed) {
+        res.status(403).json({
+          emailSent: false,
+          emailStatus: "blocked",
+          message:
+            recipientCheck.reason ||
+            "Email delivery blocked in temporary Resend testing mode.",
+        });
         return;
       }
 
