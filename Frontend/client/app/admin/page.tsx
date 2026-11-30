@@ -25,10 +25,10 @@ import {
 } from "lucide-react";
 import AuthGuard from "@/components/AuthGuard";
 import Navbar from "@/components/Navbar";
+import { API_BASE } from "@/lib/api";
 import { getStoredToken } from "@/lib/auth";
 import { AuditLog, BookingStatus, RoomStatus, RoomType, User } from "@/lib/types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
 const PRESET_FACILITIES = [
   "AC",
   "Projector",

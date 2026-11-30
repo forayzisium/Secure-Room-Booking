@@ -3,11 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, MapPin, Users, Clock } from "lucide-react";
+import { API_BASE } from "@/lib/api";
 import { AUTH_CONFIG } from "@/lib/config";
 import { toMinutes } from "@/lib/store";
 import { RoomType } from "@/lib/types";
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
 
 interface LiveBooking {
   id: string;

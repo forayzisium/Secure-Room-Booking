@@ -15,10 +15,9 @@ import {
 } from "lucide-react";
 import AuthGuard from "@/components/AuthGuard";
 import Navbar from "@/components/Navbar";
+import { API_BASE } from "@/lib/api";
 import { getStoredToken } from "@/lib/auth";
 import { BookingStatus, User } from "@/lib/types";
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
 
 interface ApiBooking {
   id: string;

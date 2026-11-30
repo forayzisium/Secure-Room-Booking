@@ -1,6 +1,6 @@
+import { API_BASE } from "./api";
 import { AccountCategory, User } from "./types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
 const TOKEN_KEY = "token";
 const USER_KEY = "user";
 
