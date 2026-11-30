@@ -95,6 +95,7 @@ export function logoutUser(): void {
 }
 
 export function getPostAuthRoute(user: User): string {
+  if (user.mustChangePassword) return "/change-password";
   if (user.role === "ADMIN") return "/admin";
   if (user.role === "STUDENT") return "/dashboard";
   return "/login";
@@ -274,4 +275,40 @@ export async function changePassword(
     }
   }
   return data.message || "Your password has been updated successfully.";
+}
+
+export async function forceChangePassword(
+  newPassword: string,
+  confirmPassword: string
+): Promise<User> {
+  const token = getStoredToken();
+  if (!token) {
+    throw new Error("Please sign in to update your password.");
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/auth/force-change-password`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ newPassword, confirmPassword }),
+    });
+  } catch {
+    throw new Error(`Unable to reach authentication server at ${API_BASE}`);
+  }
+
+  const data = await parseApiResponse(res);
+  const updatedUser: User | undefined = data.user;
+  const newToken: string = data.token || "";
+  if (!updatedUser || !newToken) {
+    throw new Error("Invalid password update response from server");
+  }
+
+  const rememberMe =
+    typeof window !== "undefined" ? Boolean(localStorage.getItem(TOKEN_KEY)) : true;
+  saveAuthSession(newToken, updatedUser, rememberMe);
+  return updatedUser;
 }

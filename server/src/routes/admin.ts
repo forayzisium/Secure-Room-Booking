@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import bcrypt from "bcryptjs";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import type { BookingStatus } from "@prisma/client";
@@ -19,6 +20,37 @@ import {
 import { prisma } from "../lib/prisma";
 import { TransactionRetryExhaustedError, withBookingTx } from "../lib/tx";
 import { requireAdmin, verifyToken } from "../middleware/auth";
+import { createRateLimiter } from "../middleware/rateLimit";
+
+const adminResetLimiter = createRateLimiter(20, 15 * 60 * 1000);
+
+function generateSecureTemporaryPassword(length = 14): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const special = "!@#$%^&*-_";
+  const all = upper + lower + digits + special;
+
+  const chars: string[] = [
+    upper[crypto.randomInt(0, upper.length)]!,
+    lower[crypto.randomInt(0, lower.length)]!,
+    digits[crypto.randomInt(0, digits.length)]!,
+    special[crypto.randomInt(0, special.length)]!,
+  ];
+
+  while (chars.length < length) {
+    chars.push(all[crypto.randomInt(0, all.length)]!);
+  }
+
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(0, i + 1);
+    const tmp = chars[i]!;
+    chars[i] = chars[j]!;
+    chars[j] = tmp;
+  }
+
+  return chars.join("");
+}
 
 const router = Router();
 const VALID_STATUSES = new Set<BookingStatus>([
@@ -501,5 +533,126 @@ router.get("/audit-logs", async (_req: Request, res: Response): Promise<void> =>
     res.status(500).json({ message: "Failed to fetch audit logs" });
   }
 });
+
+router.get("/users", async (req: Request, res: Response): Promise<void> => {
+  try {
+    const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+
+    const users = await prisma.user.findMany({
+      ...(query
+        ? {
+            where: {
+              OR: [
+                { name: { contains: query } },
+                { email: { contains: query } },
+              ],
+            },
+          }
+        : {}),
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        accountCategory: true,
+        accountStatus: true,
+        mustChangePassword: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+
+    res.json({ users });
+  } catch (err) {
+    console.error("Admin users list error:", err);
+    res.status(500).json({ message: "Failed to fetch users" });
+  }
+});
+
+router.post(
+  "/users/:id/reset-password",
+  adminResetLimiter,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!req.user) {
+        res.status(401).json({ message: "Unauthorized" });
+        return;
+      }
+
+      const targetUserId = String(req.params.id || "").trim();
+      if (!targetUserId || targetUserId.length > 64) {
+        res.status(400).json({ message: "Invalid user ID." });
+        return;
+      }
+
+      const target = await prisma.user.findUnique({
+        where: { id: targetUserId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          accountStatus: true,
+        },
+      });
+
+      if (!target) {
+        res.status(404).json({ message: "User not found." });
+        return;
+      }
+
+      if (target.role === "ADMIN" || target.id === req.user.id) {
+        res.status(403).json({
+          message: "Password reset is not permitted for administrator accounts.",
+        });
+        return;
+      }
+
+      const temporaryPassword = generateSecureTemporaryPassword(14);
+      const hashedPassword = await bcrypt.hash(temporaryPassword, 10);
+      const actingAdminEmail = req.user.email;
+      const actingAdminId = req.user.id;
+
+      const updatedUser = await prisma.$transaction(async (tx) => {
+        const saved = await tx.user.update({
+          where: { id: target.id },
+          data: {
+            password: hashedPassword,
+            mustChangePassword: true,
+            tokenVersion: { increment: 1 },
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            accountCategory: true,
+            accountStatus: true,
+            mustChangePassword: true,
+          },
+        });
+
+        await tx.securityAuditLog.create({
+          data: {
+            action: "ADMIN_PASSWORD_RESET_INITIATED",
+            userEmail: target.email,
+            details: `Admin(${actingAdminId}, ${actingAdminEmail}) initiated password reset for User(${target.id})`,
+          },
+        });
+
+        return saved;
+      });
+
+      res.json({
+        temporaryPassword,
+        user: updatedUser,
+      });
+    } catch (err) {
+      console.error("Admin reset password error:", err);
+      res.status(500).json({ message: "Failed to reset user password" });
+    }
+  }
+);
 
 export default router;

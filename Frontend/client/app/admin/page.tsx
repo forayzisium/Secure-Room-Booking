@@ -22,6 +22,9 @@ import {
   Users,
   MapPin,
   ChevronDown,
+  KeyRound,
+  Search,
+  Copy,
 } from "lucide-react";
 import AuthGuard from "@/components/AuthGuard";
 import Navbar from "@/components/Navbar";
@@ -75,12 +78,29 @@ interface AdminBooking {
   };
 }
 
+interface AdminUserItem {
+  id: string;
+  name: string;
+  email: string;
+  role: "STUDENT" | "ADMIN";
+  accountCategory: string;
+  accountStatus: string;
+  mustChangePassword: boolean;
+  createdAt: string;
+}
+
 function AdminContent({ user }: { user: User }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab");
   const tab =
-    tabParam === "audit" ? "audit" : tabParam === "rooms" ? "rooms" : "requests";
+    tabParam === "audit"
+      ? "audit"
+      : tabParam === "rooms"
+        ? "rooms"
+        : tabParam === "users"
+          ? "users"
+          : "requests";
 
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
   const [rooms, setRooms] = useState<AdminRoom[]>([]);
@@ -106,6 +126,17 @@ function AdminContent({ user }: { user: User }) {
   const [customFacility, setCustomFacility] = useState("");
   const [roomModalError, setRoomModalError] = useState("");
   const [savingRoom, setSavingRoom] = useState(false);
+
+  const [users, setUsers] = useState<AdminUserItem[]>([]);
+  const [userSearch, setUserSearch] = useState("");
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [resetConfirmUser, setResetConfirmUser] = useState<AdminUserItem | null>(null);
+  const [resettingPassword, setResettingPassword] = useState(false);
+  const [tempPasswordResult, setTempPasswordResult] = useState<{
+    temporaryPassword: string;
+    user: { id: string; name: string; email: string };
+  } | null>(null);
+  const [copiedTemp, setCopiedTemp] = useState(false);
 
   const loadAdminData = useCallback(
     async (signal?: AbortSignal) => {
@@ -171,6 +202,79 @@ function AdminContent({ user }: { user: User }) {
       controller.abort();
     };
   }, [user.role, loadAdminData]);
+
+  const loadUsers = useCallback(
+    async (query: string) => {
+      if (user.role !== "ADMIN") return;
+      const token = getStoredToken();
+      if (!token) return;
+      setLoadingUsers(true);
+      try {
+        const params = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : "";
+        const res = await fetch(`${API_BASE}/admin/users${params}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.message || "Failed to load users");
+        }
+        setUsers(Array.isArray(data.users) ? data.users : []);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load users");
+      } finally {
+        setLoadingUsers(false);
+      }
+    },
+    [user.role]
+  );
+
+  useEffect(() => {
+    if (tab === "users") {
+      void loadUsers(userSearch);
+    }
+  }, [tab, loadUsers, userSearch]);
+
+  const handleConfirmUserReset = async () => {
+    if (!resetConfirmUser || resettingPassword) return;
+    const token = getStoredToken();
+    if (!token) return;
+
+    setResettingPassword(true);
+    setError("");
+    try {
+      const res = await fetch(
+        `${API_BASE}/admin/users/${resetConfirmUser.id}/reset-password`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || "Failed to reset user password");
+      }
+      setTempPasswordResult({
+        temporaryPassword: data.temporaryPassword,
+        user: {
+          id: resetConfirmUser.id,
+          name: resetConfirmUser.name,
+          email: resetConfirmUser.email,
+        },
+      });
+      setCopiedTemp(false);
+      setResetConfirmUser(null);
+      await loadUsers(userSearch);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to reset user password"
+      );
+    } finally {
+      setResettingPassword(false);
+    }
+  };
 
   if (user.role !== "ADMIN") {
     return (
@@ -285,6 +389,17 @@ function AdminContent({ user }: { user: User }) {
               }`}
             >
               Rooms ({rooms.filter((r) => !r.isArchived).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => router.replace("/admin?tab=users")}
+              className={`px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                tab === "users"
+                  ? "bg-[#A94E2B] text-[#FFFFFF] shadow-sm"
+                  : "text-[#74665C] hover:text-[#30251F]"
+              }`}
+            >
+              Users
             </button>
             <button
               type="button"
@@ -669,6 +784,162 @@ function AdminContent({ user }: { user: User }) {
                     </div>
                 ))}
             </div>
+          </div>
+        ) : tab === "users" ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#30251F]">
+                  User Management &amp; Password Reset
+                </h2>
+                <p className="text-xs text-[#74665C]">
+                  Search users by name or email to issue a one-time temporary password.
+                </p>
+              </div>
+              <div className="relative w-full sm:w-72">
+                <Search className="w-4 h-4 text-[#74665C] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Search by name or email..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#FFFFFF] border border-[#E4DBD0] text-sm text-[#30251F] placeholder:text-[#74665C]/60 focus:outline-none focus:ring-2 focus:ring-[#30251F]/20 focus:border-[#30251F]"
+                />
+              </div>
+            </div>
+
+            {loadingUsers ? (
+              <div className="rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] p-10 flex items-center justify-center gap-2 text-sm text-[#74665C]">
+                <Loader2 className="w-4 h-4 animate-spin text-[#30251F]" />
+                <span>Loading users...</span>
+              </div>
+            ) : users.length === 0 ? (
+              <div className="rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] p-10 text-center text-sm text-[#74665C]">
+                No matching users found.
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] shadow-sm divide-y divide-[#E4DBD0]">
+                {users.map((u) => (
+                  <div
+                    key={u.id}
+                    className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-sm text-[#30251F]">
+                          {u.name}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#E9E2D8] text-[#30251F]">
+                          {u.role}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#F5F2EC] text-[#74665C]">
+                          {u.accountCategory}
+                        </span>
+                        {u.mustChangePassword && (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#B37A22]/15 text-[#B37A22]">
+                            Must Change Password
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[#74665C] mt-0.5 truncate">{u.email}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={u.role === "ADMIN"}
+                      onClick={() => setResetConfirmUser(u)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E4DBD0] text-xs font-semibold text-[#30251F] hover:bg-[#F5F2EC] disabled:opacity-45 disabled:cursor-not-allowed transition cursor-pointer shrink-0"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>{u.role === "ADMIN" ? "Admin Protected" : "Reset Password"}</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {resetConfirmUser && (
+              <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+                <div className="w-full max-w-md rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] p-6 shadow-xl space-y-4">
+                  <h3 className="text-lg font-bold text-[#30251F]">
+                    Confirm Password Reset
+                  </h3>
+                  <p className="text-sm text-[#74665C]">
+                    Generate a one-time temporary password for{" "}
+                    <strong className="text-[#30251F]">{resetConfirmUser.name}</strong> (
+                    <span className="font-mono text-xs">{resetConfirmUser.email}</span>)?
+                    Their existing sessions will be signed out immediately.
+                  </p>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setResetConfirmUser(null)}
+                      className="px-4 py-2 rounded-xl border border-[#E4DBD0] text-sm font-semibold text-[#30251F] hover:bg-[#F5F2EC] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={resettingPassword}
+                      onClick={() => void handleConfirmUserReset()}
+                      className="px-4 py-2 rounded-xl bg-[#A94E2B] text-[#FFFFFF] text-sm font-semibold hover:bg-[#934223] disabled:opacity-60 inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      {resettingPassword && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <span>Generate Temporary Password</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tempPasswordResult && (
+              <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+                <div className="w-full max-w-md rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] p-6 shadow-xl space-y-4">
+                  <div className="flex items-center gap-2 text-[#245B3C]">
+                    <KeyRound className="w-5 h-5" />
+                    <h3 className="text-lg font-bold text-[#30251F]">
+                      Temporary Password Issued
+                    </h3>
+                  </div>
+                  <p className="text-xs text-[#74665C]">
+                    For <strong className="text-[#30251F]">{tempPasswordResult.user.name}</strong> (
+                    {tempPasswordResult.user.email}). This password is shown{" "}
+                    <strong>only once</strong> and cannot be retrieved again.
+                  </p>
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F5F2EC] border border-[#E4DBD0] px-3.5 py-2.5">
+                    <code className="text-sm font-mono font-bold text-[#30251F] select-all">
+                      {tempPasswordResult.temporaryPassword}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(
+                          tempPasswordResult.temporaryPassword
+                        );
+                        setCopiedTemp(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#30251F] text-[#FFFFFF] text-xs font-semibold cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{copiedTemp ? "Copied" : "Copy"}</span>
+                    </button>
+                  </div>
+                  <div className="rounded-xl bg-[#B37A22]/10 border border-[#B37A22]/30 p-3 text-xs text-[#30251F]">
+                    Share this temporary password privately only after verifying the user&apos;s
+                    identity. They will be required to set a new password on their next sign-in.
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setTempPasswordResult(null)}
+                      className="px-4 py-2 rounded-xl bg-[#30251F] text-[#FFFFFF] text-sm font-semibold cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="rounded-2xl bg-[#FFFFFF] border border-[#E4DBD0] shadow-sm overflow-hidden">

@@ -21,6 +21,7 @@ export interface User {
   department?: string;
   phone?: string;
   emailVerified?: boolean;
+  mustChangePassword?: boolean;
   status?: AccountStatus;
   createdAt?: string;
   studentProfile?: {

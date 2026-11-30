@@ -184,10 +184,11 @@ export default function ForgotPasswordPage() {
         </button>
       </form>
 
-      <div className="mt-6 pt-5 border-t border-[#E4DBD0] flex items-center gap-2 text-xs text-[#74665C]">
-        <CheckCircle2 className="w-4 h-4 text-[#245B3C] shrink-0" />
+      <div className="mt-6 pt-5 border-t border-[#E4DBD0] flex items-start gap-2.5 text-xs text-[#74665C]">
+        <CheckCircle2 className="w-4 h-4 text-[#245B3C] shrink-0 mt-0.5" />
         <span>
-          Self-service recovery requires a verified email address.
+          If email recovery is unavailable, please contact a Boshen Administrator
+          to verify your identity and issue a one-time temporary password.
         </span>
       </div>
     </AuthShell>

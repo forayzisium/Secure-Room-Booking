@@ -7,6 +7,7 @@ export interface AuthUser {
   email: string;
   role: string;
   tokenVersion: number;
+  mustChangePassword?: boolean;
 }
 
 declare global {
@@ -58,6 +59,7 @@ export async function verifyToken(
         tokenVersion: true,
         emailVerified: true,
         accountStatus: true,
+        mustChangePassword: true,
       },
     });
 
@@ -80,6 +82,7 @@ export async function verifyToken(
       email: user.email,
       role: user.role,
       tokenVersion: user.tokenVersion,
+      mustChangePassword: user.mustChangePassword,
     };
     next();
   } catch {

@@ -1,7 +1,7 @@
 "use client";
 
 import { ReactNode, useEffect, useMemo, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { getStoredToken, getStoredUserRaw } from "@/lib/auth";
 import { AUTH_CONFIG } from "@/lib/config";
 import { User } from "@/lib/types";
@@ -14,6 +14,7 @@ const emptySubscribe = () => () => {};
 
 export default function AuthGuard({ children }: AuthGuardProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const rawUser = useSyncExternalStore(
     emptySubscribe,
     () => (getStoredToken() ? getStoredUserRaw() : null),
@@ -32,10 +33,14 @@ export default function AuthGuard({ children }: AuthGuardProps) {
   useEffect(() => {
     if (rawUser !== undefined && !user) {
       router.replace("/login");
+      return;
     }
-  }, [rawUser, user, router]);
+    if (user?.mustChangePassword && pathname !== "/change-password") {
+      router.replace("/change-password");
+    }
+  }, [rawUser, user, pathname, router]);
 
-  if (!user) {
+  if (!user || (user.mustChangePassword && pathname !== "/change-password")) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#F5F2EC] text-[#30251F] gap-2">
         <p className="text-xl font-bold tracking-tight animate-pulse">

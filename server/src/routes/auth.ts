@@ -294,6 +294,7 @@ router.post(
           accountCategory: user.accountCategory,
           accountStatus: user.accountStatus,
           emailVerified: user.emailVerified,
+          mustChangePassword: user.mustChangePassword,
         },
       });
     } catch (err) {
@@ -547,6 +548,106 @@ router.post(
   }
 );
 
+router.post(
+  "/force-change-password",
+  verifyToken,
+  resetIpLimiter,
+  async (req: Request, res: Response): Promise<void> => {
+    try {
+      if (!req.user) {
+        res.status(401).json({ message: "Unauthorized" });
+        return;
+      }
+
+      const { newPassword, confirmPassword } = req.body as {
+        newPassword?: string;
+        confirmPassword?: string;
+      };
+
+      if (!newPassword || !confirmPassword) {
+        res.status(400).json({
+          message: "New password and confirmation password are required.",
+        });
+        return;
+      }
+
+      if (newPassword !== confirmPassword) {
+        res.status(400).json({ message: "Passwords do not match." });
+        return;
+      }
+
+      const policy = validatePasswordPolicy(newPassword);
+      if (!policy.valid) {
+        res.status(400).json({
+          message: policy.message || "Password does not meet security policy.",
+        });
+        return;
+      }
+
+      const hashedPassword = await bcrypt.hash(newPassword, 10);
+      const userId = req.user.id;
+      const userEmail = req.user.email;
+
+      const updatedUser = await prisma.$transaction(async (tx) => {
+        const saved = await tx.user.update({
+          where: { id: userId },
+          data: {
+            password: hashedPassword,
+            mustChangePassword: false,
+            tokenVersion: { increment: 1 },
+          },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            accountCategory: true,
+            accountStatus: true,
+            emailVerified: true,
+            mustChangePassword: true,
+            tokenVersion: true,
+          },
+        });
+
+        await tx.securityAuditLog.create({
+          data: {
+            action: "USER_FORCED_PASSWORD_CHANGED",
+            userEmail,
+            details: "User completed forced password change after admin reset",
+          },
+        });
+
+        return saved;
+      });
+
+      const token = signToken({
+        id: updatedUser.id,
+        email: updatedUser.email,
+        role: updatedUser.role,
+        tokenVersion: updatedUser.tokenVersion,
+      });
+
+      res.json({
+        token,
+        user: {
+          id: updatedUser.id,
+          name: updatedUser.name,
+          email: updatedUser.email,
+          role: updatedUser.role,
+          accountCategory: updatedUser.accountCategory,
+          accountStatus: updatedUser.accountStatus,
+          emailVerified: updatedUser.emailVerified,
+          mustChangePassword: updatedUser.mustChangePassword,
+        },
+        message: "Password updated successfully.",
+      });
+    } catch (err) {
+      console.error("Force change password error:", err);
+      res.status(500).json({ message: "Failed to update password" });
+    }
+  }
+);
+
 router.get("/me", verifyToken, async (req: Request, res: Response): Promise<void> => {
   try {
     if (!req.user) {
@@ -565,6 +666,7 @@ router.get("/me", verifyToken, async (req: Request, res: Response): Promise<void
         accountCategory: true,
         accountStatus: true,
         emailVerified: true,
+        mustChangePassword: true,
         createdAt: true,
         studentProfile: {
           select: {
