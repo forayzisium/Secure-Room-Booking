@@ -22,7 +22,11 @@ interface ResendConfig {
 }
 
 function stripWrappingQuotes(value?: string): string {
-  return (value || "").trim().replace(/^["']|["']$/g, "");
+  return (value || "").trim().replace(/^["']|["']$/g, "").trim();
+}
+
+export function normalizeEmailForComparison(value?: string): string {
+  return stripWrappingQuotes(value).toLowerCase();
 }
 
 function isLocalhostHost(hostname: string): boolean {
@@ -127,22 +131,37 @@ export function isMailerConfigured(): boolean {
 export function isRecipientAllowedByMailer(toEmail: string): {
   allowed: boolean;
   restrictedMode: boolean;
+  hasTestRecipient: boolean;
+  exactMatch: boolean;
+  recipientLength: number;
+  testRecipientLength: number;
   reason?: string;
 } {
   const { config, error } = validateResendConfig();
+  const normalizedTarget = normalizeEmailForComparison(toEmail);
   if (!config) {
     return {
       allowed: false,
       restrictedMode: false,
+      hasTestRecipient: false,
+      exactMatch: false,
+      recipientLength: normalizedTarget.length,
+      testRecipientLength: 0,
       reason: error || "Resend email delivery is not configured.",
     };
   }
 
-  const normalizedTarget = toEmail.trim().toLowerCase();
-  if (config.restrictToTestRecipient && normalizedTarget !== config.testRecipient) {
+  const hasTestRecipient = config.testRecipient.length > 0;
+  const exactMatch = hasTestRecipient && normalizedTarget === config.testRecipient;
+
+  if (config.restrictToTestRecipient && !exactMatch) {
     return {
       allowed: false,
       restrictedMode: true,
+      hasTestRecipient,
+      exactMatch: false,
+      recipientLength: normalizedTarget.length,
+      testRecipientLength: config.testRecipient.length,
       reason:
         "Email delivery blocked in temporary Resend testing mode: onboarding@resend.dev only delivers to the configured Resend test recipient.",
     };
@@ -151,6 +170,10 @@ export function isRecipientAllowedByMailer(toEmail: string): {
   return {
     allowed: true,
     restrictedMode: config.restrictToTestRecipient,
+    hasTestRecipient,
+    exactMatch,
+    recipientLength: normalizedTarget.length,
+    testRecipientLength: config.testRecipient.length,
   };
 }
 

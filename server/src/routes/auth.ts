@@ -228,6 +228,15 @@ router.post(
         "Account registered, but verification email was not sent because Resend email delivery is not configured.";
 
       const recipientCheck = isRecipientAllowedByMailer(user.email);
+      console.info("Mailer recipient check:", {
+        endpoint: "register",
+        restrictedMode: recipientCheck.restrictedMode,
+        hasTestRecipient: recipientCheck.hasTestRecipient,
+        exactMatch: recipientCheck.exactMatch,
+        allowed: recipientCheck.allowed,
+        recipientLength: recipientCheck.recipientLength,
+        testRecipientLength: recipientCheck.testRecipientLength,
+      });
       if (!isMailerConfigured()) {
         const mailerError = getMailerConfigError();
         console.error("Verification email skipped:", mailerError);
@@ -398,6 +407,15 @@ router.post(
       }
 
       const recipientCheck = isRecipientAllowedByMailer(normalizedEmail);
+      console.info("Mailer recipient check:", {
+        endpoint: "resend-verification",
+        restrictedMode: recipientCheck.restrictedMode,
+        hasTestRecipient: recipientCheck.hasTestRecipient,
+        exactMatch: recipientCheck.exactMatch,
+        allowed: recipientCheck.allowed,
+        recipientLength: recipientCheck.recipientLength,
+        testRecipientLength: recipientCheck.testRecipientLength,
+      });
       if (!recipientCheck.allowed) {
         res.status(403).json({
           emailSent: false,
@@ -604,6 +622,15 @@ router.post(
       }
 
       const recipientCheck = isRecipientAllowedByMailer(normalizedEmail);
+      console.info("Mailer recipient check:", {
+        endpoint: "resend-verification",
+        restrictedMode: recipientCheck.restrictedMode,
+        hasTestRecipient: recipientCheck.hasTestRecipient,
+        exactMatch: recipientCheck.exactMatch,
+        allowed: recipientCheck.allowed,
+        recipientLength: recipientCheck.recipientLength,
+        testRecipientLength: recipientCheck.testRecipientLength,
+      });
       if (!recipientCheck.allowed) {
         res.status(403).json({
           emailSent: false,
