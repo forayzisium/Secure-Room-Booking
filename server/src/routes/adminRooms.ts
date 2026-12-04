@@ -204,8 +204,8 @@ router.patch("/:id", async (req: Request, res: Response): Promise<void> => {
           isArchived: number | boolean;
         }>
       >`
-        SELECT id, name, type, floor, building, capacity, status, isArchived
-        FROM Room WHERE id = ${roomId} FOR UPDATE
+        SELECT "id", "name", "type", "floor", "building", "capacity", "status", "isArchived"
+        FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
       `;
 
       const existing = locked[0];
@@ -342,7 +342,7 @@ router.patch("/:id/archive", async (req: Request, res: Response): Promise<void> 
       const locked = await tx.$queryRaw<
         Array<{ id: string; name: string; isArchived: number | boolean }>
       >`
-        SELECT id, name, isArchived FROM Room WHERE id = ${roomId} FOR UPDATE
+        SELECT "id", "name", "isArchived" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
       `;
 
       const existing = locked[0];
@@ -424,7 +424,7 @@ router.patch("/:id/restore", async (req: Request, res: Response): Promise<void> 
           isArchived: number | boolean;
         }>
       >`
-        SELECT id, name, status, isArchived FROM Room WHERE id = ${roomId} FOR UPDATE
+        SELECT "id", "name", "status", "isArchived" FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
       `;
 
       const existing = locked[0];

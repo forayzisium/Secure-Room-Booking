@@ -193,8 +193,8 @@ router.patch(
             isArchived: number | boolean;
           }>
         >`
-          SELECT id, name, capacity, isActive, status, isArchived
-          FROM Room WHERE id = ${preCheck.roomId} FOR UPDATE
+          SELECT "id", "name", "capacity", "isActive", "status", "isArchived"
+          FROM "Room" WHERE "id" = ${preCheck.roomId} FOR UPDATE
         `;
         const room = lockedRooms[0];
         if (!room) {
@@ -224,8 +224,8 @@ router.patch(
             endTime: string;
           }>
         >`
-          SELECT id, roomId, userId, status, startAt, endAt, participantCount, date, startTime, endTime
-          FROM Booking WHERE id = ${bookingId} FOR UPDATE
+          SELECT "id", "roomId", "userId", "status", "startAt", "endAt", "participantCount", "date", "startTime", "endTime"
+          FROM "Booking" WHERE "id" = ${bookingId} FOR UPDATE
         `;
 
         const existing = lockedBookings[0];
@@ -272,12 +272,12 @@ router.patch(
         }
 
         const conflictingApproved = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM Booking
-          WHERE id <> ${bookingId}
-            AND roomId = ${existing.roomId}
-            AND status = 'APPROVED'
-            AND startAt < ${existing.endAt}
-            AND endAt > ${existing.startAt}
+          SELECT "id" FROM "Booking"
+          WHERE "id" <> ${bookingId}
+            AND "roomId" = ${existing.roomId}
+            AND "status" = 'APPROVED'
+            AND "startAt" < ${existing.endAt}
+            AND "endAt" > ${existing.startAt}
           LIMIT 1
           FOR UPDATE
         `;
@@ -395,7 +395,7 @@ router.patch(
 
       const updated = await withBookingTx(async (tx) => {
         await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM Room WHERE id = ${preCheck.roomId} FOR UPDATE
+          SELECT "id" FROM "Room" WHERE "id" = ${preCheck.roomId} FOR UPDATE
         `;
 
         const lockedBookings = await tx.$queryRaw<
@@ -407,8 +407,8 @@ router.patch(
             endTime: string;
           }>
         >`
-          SELECT id, status, date, startTime, endTime
-          FROM Booking WHERE id = ${bookingId} FOR UPDATE
+          SELECT "id", "status", "date", "startTime", "endTime"
+          FROM "Booking" WHERE "id" = ${bookingId} FOR UPDATE
         `;
 
         const existing = lockedBookings[0];

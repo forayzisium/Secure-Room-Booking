@@ -14,7 +14,11 @@ function isRetryableTxError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return (
     msg.includes("Deadlock found") ||
+    msg.includes("deadlock detected") ||
+    msg.includes("could not serialize access") ||
     msg.includes("Lock wait timeout exceeded") ||
+    msg.includes("40001") ||
+    msg.includes("40P01") ||
     msg.includes("1213") ||
     msg.includes("1205")
   );

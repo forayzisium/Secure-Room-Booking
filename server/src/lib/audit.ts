@@ -26,7 +26,7 @@ export async function appendAuditLog(
 ) {
   let prevHash = GENESIS_HASH;
   const rows = await db.$queryRaw<Array<{ hash: string }>>`
-    SELECT hash FROM AuditLog ORDER BY timestamp DESC, id DESC LIMIT 1 FOR UPDATE
+    SELECT "hash" FROM "AuditLog" ORDER BY "timestamp" DESC, "id" DESC LIMIT 1 FOR UPDATE
   `;
   prevHash = rows[0]?.hash || GENESIS_HASH;
 

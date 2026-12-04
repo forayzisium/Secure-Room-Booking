@@ -149,8 +149,8 @@ router.post("/", verifyToken, async (req: Request, res: Response): Promise<void>
           isArchived: number | boolean;
         }>
       >`
-        SELECT id, name, capacity, isActive, status, isArchived
-        FROM Room WHERE id = ${roomId} FOR UPDATE
+        SELECT "id", "name", "capacity", "isActive", "status", "isArchived"
+        FROM "Room" WHERE "id" = ${roomId} FOR UPDATE
       `;
 
       const room = lockedRooms[0];
@@ -193,12 +193,12 @@ router.post("/", verifyToken, async (req: Request, res: Response): Promise<void>
 
       const nowUtc = new Date();
       const overlaps = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM Booking
-        WHERE roomId = ${roomId}
-          AND status IN ('PENDING', 'APPROVED')
-          AND endAt > ${nowUtc}
-          AND startAt < ${windowUtc.endAt}
-          AND endAt > ${windowUtc.startAt}
+        SELECT "id" FROM "Booking"
+        WHERE "roomId" = ${roomId}
+          AND "status" IN ('PENDING', 'APPROVED')
+          AND "endAt" > ${nowUtc}
+          AND "startAt" < ${windowUtc.endAt}
+          AND "endAt" > ${windowUtc.startAt}
         LIMIT 1
         FOR UPDATE
       `;
@@ -459,7 +459,7 @@ router.patch("/:id/cancel", verifyToken, async (req: Request, res: Response): Pr
 
     const updated = await withBookingTx(async (tx) => {
       await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM Room WHERE id = ${preCheck.roomId} FOR UPDATE
+        SELECT "id" FROM "Room" WHERE "id" = ${preCheck.roomId} FOR UPDATE
       `;
 
       const lockedRows = await tx.$queryRaw<
@@ -473,8 +473,8 @@ router.patch("/:id/cancel", verifyToken, async (req: Request, res: Response): Pr
           endTime: string;
         }>
       >`
-        SELECT id, userId, status, checkedIn, date, startTime, endTime
-        FROM Booking WHERE id = ${bookingId} FOR UPDATE
+        SELECT "id", "userId", "status", "checkedIn", "date", "startTime", "endTime"
+        FROM "Booking" WHERE "id" = ${bookingId} FOR UPDATE
       `;
 
       const existing = lockedRows[0];
@@ -573,8 +573,8 @@ router.post("/:id/checkin", verifyToken, async (req: Request, res: Response): Pr
           endAt: Date;
         }>
       >`
-        SELECT id, userId, status, checkedIn, checkInOtp, startAt, endAt
-        FROM Booking WHERE id = ${bookingId} FOR UPDATE
+        SELECT "id", "userId", "status", "checkedIn", "checkInOtp", "startAt", "endAt"
+        FROM "Booking" WHERE "id" = ${bookingId} FOR UPDATE
       `;
 
       const existing = lockedRows[0];

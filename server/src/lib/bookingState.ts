@@ -48,13 +48,13 @@ async function expireSingleBookingInTx(
       userEmail: string;
     }>
   >`
-    SELECT b.id, b.status, b.checkedIn, b.endAt, b.date, b.startTime, b.endTime,
-           r.name AS roomName, u.email AS userEmail
-    FROM Booking b
-    JOIN Room r ON r.id = b.roomId
-    JOIN User u ON u.id = b.userId
-    WHERE b.id = ${bookingId}
-    FOR UPDATE
+    SELECT b."id", b."status", b."checkedIn", b."endAt", b."date", b."startTime", b."endTime",
+           r."name" AS "roomName", u."email" AS "userEmail"
+    FROM "Booking" b
+    JOIN "Room" r ON r."id" = b."roomId"
+    JOIN "User" u ON u."id" = b."userId"
+    WHERE b."id" = ${bookingId}
+    FOR UPDATE OF b
   `;
 
   const row = locked[0];
@@ -106,13 +106,13 @@ async function markNoShowBookingInTx(
       userEmail: string;
     }>
   >`
-    SELECT b.id, b.status, b.checkedIn, b.startAt, b.date, b.startTime, b.endTime,
-           r.name AS roomName, u.email AS userEmail
-    FROM Booking b
-    JOIN Room r ON r.id = b.roomId
-    JOIN User u ON u.id = b.userId
-    WHERE b.id = ${bookingId}
-    FOR UPDATE
+    SELECT b."id", b."status", b."checkedIn", b."startAt", b."date", b."startTime", b."endTime",
+           r."name" AS "roomName", u."email" AS "userEmail"
+    FROM "Booking" b
+    JOIN "Room" r ON r."id" = b."roomId"
+    JOIN "User" u ON u."id" = b."userId"
+    WHERE b."id" = ${bookingId}
+    FOR UPDATE OF b
   `;
 
   const row = locked[0];
